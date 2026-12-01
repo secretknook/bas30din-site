@@ -92,6 +92,9 @@ async function freeSlots(db: Db, L: any, d: any, day: string, step = 15) {
   }
   return out;
 }
+const SVC_OF: [RegExp, string][] = [[/dent|oral|endodont|orthodont/i, 'Dental care'], [/derma|skin|hair|cosmet|trich/i, 'Skin & Hair'], [/paed|pediat|child|neonat/i, 'Child care'], [/gyn|obst|women/i, 'Women\'s health'], [/ortho(?!dont)|bone|joint/i, 'Bones & Joints'], [/ent\b|ear|nose|throat/i, 'Ear, Nose & Throat'], [/eye|ophthal/i, 'Eye care'], [/cardio|heart/i, 'Heart care'], [/physio/i, 'Physiotherapy'], [/general|physician|family|medicine|gp\b|mbbs/i, 'General check-up']];
+/** The service a doctor offers on the form (from their speciality). */
+const svcOf = (d: any) => { const sp = String(d?.speciality || d?.dept || '').trim(); const hit = SVC_OF.find(([r]) => r.test(sp)); return hit ? hit[1] : (sp ? clip(sp, 30) : 'Consultation'); };
 const docBranch = (d: any, branches: any[]) => d.branch_id || branches[0]?.id;
 const dayLabel = (day: string) => { const t = today(); const tm = DateTime.fromISO(t).plus({ days: 1 }).toISODate(); return day === t ? 'Today' : day === tm ? 'Tomorrow' : DateTime.fromISO(day).toFormat('ccc d LLL'); };
 const dayLong = (day: string) => DateTime.fromISO(day).toFormat('cccc, d LLLL');
@@ -137,12 +140,15 @@ const btnMsg = (to: string, body: string, btns: [string, string][], header?: str
 /** Data the form's first screen needs (services, branches, dates). */
 async function firstData(db: Db, clinicId: string, phone: string, name: string, c: FCfg) {
   const { L, s, B, branches } = await facts(db, clinicId);
-  const tr = (s.treatments || []).filter((t: any) => !t.off && !['Product', 'Investigation', 'Registration'].includes(t.type)).slice(0, 10);
+  const { docs } = await facts(db, clinicId);
+  const bySvc = new Map<string, { n: string; p: number; who: string[] }>();
+  for (const d of docs) { const k = svcOf(d); const e = bySvc.get(k) || { n: k, p: 0, who: [] }; const f = Number(d.fees?.new || 0); if (f && (!e.p || f < e.p)) e.p = f; e.who.push(d.name); bySvc.set(k, e); }
+  const tr = bySvc.size >= 2 ? [...bySvc.values()] : (s.treatments || []).filter((t: any) => !t.off && !['Product', 'Investigation', 'Registration'].includes(t.type)).slice(0, 10);
   const services = [] as any[];
-  for (const t of (tr.length ? tr : [{ n: 'Consultation', p: s.fee || 0 }])) {
+  for (const t of (tr.length ? tr : [{ n: 'Consultation', p: s.fee || 0 }]) as any[]) {
     const kind = /dent|tooth|teeth|root canal|scaling|braces/i.test(t.n) ? 'ic_dental.png' : /skin|hair|acne|laser|peel|facial|derma|prp|pigment|glow/i.test(t.n) ? 'ic_skin.png' : /child|baby|kid|vaccin|paed|pediat/i.test(t.n) ? 'ic_child.png' : 'ic_general.png';
     const ic = await b64(mediaMap(c, 'icon', t.n) || ((c.media || {}).base ? (c.media.base + kind) : media(c, 'icon_default')));
-    services.push({ id: clip(t.n, 80), title: clip(t.n, 30), description: clip([mediaMap(c, 'about', t.n), t.p ? `From ₹${t.p}` : ''].filter(Boolean).join(' · '), 300), ...(ic ? { image: ic } : {}) });
+    services.push({ id: clip(t.n, 80), title: clip(t.n, 30), description: clip([mediaMap(c, 'about', t.n) || (t.who ? t.who.slice(0, 2).join(', ') : ''), t.p ? `From ₹${t.p}` : ''].filter(Boolean).join(' · '), 300), ...(ic ? { image: ic } : {}) });
   }
   const bic = await b64(media(c, 'icon_branch'));
   const brs = (branches.length ? branches : [{ id: 'main', name: L.clinic.name, address: '' }]).slice(0, 10).map((b: any) => ({ id: b.id, title: brTitle(b, L), description: brAddr(b) || areaOf(b) || L.clinic.name, ...(bic ? { image: bic } : {}) }));
@@ -296,8 +302,11 @@ async function flowStep(db: Db, req: any): Promise<any> {
   const day = x.day === 'Today' ? today() : x.day === 'Tomorrow' ? DateTime.fromISO(today()).plus({ days: 1 }).toISODate()! : String(x.date || '').slice(0, 10);
   if (x.step === 'when') {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return { screen: 'WHEN', data: { error_message: 'Please pick a date.' } };
-    const br = x.branch || branches[0]?.id; const list = docs.filter((d: any) => !br || docBranch(d, branches) === br || branches.length <= 1);
-    if (!list.length) return { screen: 'WHEN', data: { error_message: 'No doctor sits at this branch yet. Please pick another branch.' } };
+    const br = x.branch || branches[0]?.id; const kinds = new Set(docs.map(svcOf));
+    const forSvc = docs.filter((d: any) => kinds.size < 2 || !x.svc || !kinds.has(x.svc) || svcOf(d) === x.svc);
+    const list = forSvc.filter((d: any) => !br || docBranch(d, branches) === br || branches.length <= 1);
+    if (!list.length) { const at = [...new Set(forSvc.map((d: any) => docBranch(d, branches)))].map(id => branches.find((b: any) => b.id === id)).filter(Boolean).map((b: any) => brTitle(b, L));
+      return { screen: 'WHEN', data: { error_message: at.length ? `${x.svc || 'This service'} is at ${at.join(' and ')}. Please pick ${at.length > 1 ? 'one of those branches' : 'that branch'}.` : 'No doctor sits at this branch yet. Please pick another branch.' } }; }
     const doctors: any[] = []; const all = new Set<number>();
     for (const d of list) {
       const f = await freeSlots(db, L, d, day); if (!f.length) continue; f.forEach(m => all.add(m));

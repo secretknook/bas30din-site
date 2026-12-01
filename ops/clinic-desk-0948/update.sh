@@ -1,12 +1,23 @@
 #!/bin/bash
-# Clinic Desk 0.9.50 — branch cards show area + address, honest message when a branch has no doctor
+# Clinic Desk 0.9.50 — reel-style form: services from doctors' specialities, branch cards with area + address,
+# doctors filtered by service and branch, HQ "Add person · Doctor" creates a real doctor, Dr. Neha's photo.
 set -e
 D=/opt/clinicdesk/app
-B=https://raw.githubusercontent.com/secretknook/bas30din-site/0d5fe9d7bf7747e67f1103ad881c15dfdd8c7705/ops/clinic-desk-0948
-cp $D/src/domain/waflow.ts /root/waflow.ts.before-0950-$(date +%H%M%S)
+B=https://raw.githubusercontent.com/secretknook/bas30din-site/REPLACE_SHA/ops/clinic-desk-0948
+T=$(date +%H%M%S)
+cp $D/src/domain/waflow.ts /root/waflow.ts.before-0950-$T; cp $D/src/domain/users.ts /root/users.ts.before-0950-$T
 curl -fsSL "$B/waflow.ts" -o $D/src/domain/waflow.ts
 mkdir -p $D/fonts; for f in Inter-Regular.otf Inter-SemiBold.otf; do curl -fsSL "$B/fonts/$f" -o "$D/fonts/$f"; done; chmod 644 $D/fonts/*
-echo "1/2 files updated"
+curl -fsSL "$B/patch_0950.py" -o /tmp/patch_0950.py && python3 /tmp/patch_0950.py $D
+echo "1/3 files updated"
+python3 - <<'PY'
+import json; p='/etc/clinicdesk-flow.json'; c=json.load(open(p)); x=c.get('1394251400445717')
+if x:
+  m=x.setdefault('media',{}); m.setdefault('avatar',{})['Dr. Neha Verma']='doc_avatar.png'; m.setdefault('photo_doc',{})['Dr. Neha Verma']='doc1.jpg'
+  json.dump(c,open(p,'w'),indent=1); print('2/3 doctor photo set')
+else: print('2/3 WARNING: number not in flow config')
+PY
+chown -R clinicdesk:clinicdesk $D/src $D/fonts 2>/dev/null || true
 systemctl restart clinicdesk.service; sleep 20
-curl -s localhost:8090/wa-flow-pub | head -1 | grep -q 'BEGIN PUBLIC KEY' && echo "2/2 Clinic Desk restarted, front desk live" || echo "2/2 WARNING: check journalctl -u clinicdesk -n 50"
+curl -s localhost:8090/wa-flow-pub | head -1 | grep -q 'BEGIN PUBLIC KEY' && echo "3/3 Clinic Desk restarted, front desk live" || echo "3/3 WARNING: check journalctl -u clinicdesk -n 50"
 echo UPDATE-0950-DONE
