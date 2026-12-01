@@ -158,15 +158,16 @@ window.A.back = () => { if (S.navd > 0) { S.navd--; history.back(); } else A.go(
 window.A.lang = l => { setLang(l); R.draw(); };
 function calmHead() {
   const L0 = L(); const d = doctor(); const m = me(); const [c, l] = DST[d.status] || DST.in;
-  $('#chead').innerHTML = `${menuDots()}<span class="cname" onclick="A.go('home')">${L0.logoImg ? `<span class="clogo" style="background:#fff;overflow:hidden;padding:0"><img src="${esc(L0.logoImg)}" alt="" style="width:100%;height:100%;object-fit:contain"></span>` : `<span class="clogo ob"><img src="/desk/img/okaybridge.svg" alt="OkayBridge"></span>`}${esc(L0.name || 'Clinic')}</span>
+  const CH = $('#chead'); const chHtml = `${menuDots()}<span class="cname" onclick="A.go('home')">${L0.logoImg ? `<span class="clogo" style="background:#fff;overflow:hidden;padding:0"><img src="${esc(L0.logoImg)}" alt="" style="width:100%;height:100%;object-fit:contain"></span>` : `<span class="clogo ob"><img src="/desk/img/okaybridge.svg" alt="OkayBridge"></span>`}${esc(L0.name || 'Clinic')}</span>
     <span class="sp"></span><span class="net" style="font-size:14px">${api.online ? '' : '<span class="dot" style="background:#F59E0B"></span>Server not reachable'}</span>
+    <div class="langseg" style="display:inline-flex;gap:2px;border:1px solid var(--line,#E5E0D6);border-radius:999px;padding:3px;margin-right:10px;font-size:13px;background:#fff"><button style="all:unset;cursor:pointer;padding:4px 10px;border-radius:999px;${curLang() === 'hl' ? 'background:#1f2937;color:#fff' : ''}" onclick="A.lang('hl')">Hinglish</button><button style="all:unset;cursor:pointer;padding:4px 10px;border-radius:999px;${curLang() === 'en' ? 'background:#1f2937;color:#fff' : ''}" onclick="A.lang('en')">English</button></div>
     <div class="dwrap"><button class="dpill" style="color:${d.status === 'in' ? 'var(--ok)' : 'var(--warn)'}" onclick="A.set('docMenu',${!S.docMenu})"><b style="background:${c}"></b>${esc(d.short || d.name)} · ${l}${d.out ? ' till ' + hm(d.out.until) : ''} ▾</button>
     ${S.docMenu ? `<div class="menu"><button onclick="A.doc('in')"><b style="background:#22C55E"></b>In clinic</button><button onclick="A.doc('out',15)"><b style="background:#F59E0B"></b>Stepped out · 15 min · tell waiting patients</button><button onclick="A.doc('out',30)"><b style="background:#F59E0B"></b>Stepped out · 30 min</button><button onclick="A.doc('later')"><b style="background:#F59E0B"></b>Running late</button><button onclick="A.doc('gone')"><b style="background:#9CA3AF"></b>Gone for the day</button></div>` : ''}</div>
     <div class="dwrap"><button class="meav" title="${esc(m.name)}" aria-label="${H('My account', 'Mera account')}" onclick="A.set('meMenu',${!S.meMenu})">${esc(initials(m.name || '?'))}</button>
     ${S.meMenu ? `<div class="menu memenu"><div class="mehd"><b>${esc(m.name)}</b><small>${esc(role()[0].toUpperCase() + role().slice(1))}</small></div>
       <button onclick="A.set('meMenu',false);A.rmGo('mine')">${H('My settings · language, PIN', 'Meri settings · bhasha, PIN')}</button>
       ${['owner', 'admin'].includes(role()) ? `<button onclick="A.set('meMenu',false);A.go('settings')">${H('Clinic settings', 'Clinic settings')}</button>` : ''}
-      <button class="out" onclick="A.logout()">${H('Sign out', 'Sign out')}</button></div>` : ''}</div>`; // 30 Nov 2026: top bar = clinic on the left; doctor status + one account button on the right
+      <button class="out" onclick="A.logout()">${H('Sign out', 'Sign out')}</button></div>` : ''}</div>`; if (CH._last !== chHtml || !CH.firstChild) { CH.innerHTML = chHtml; CH._last = chHtml; } // 30 Nov 2026: top bar = clinic on the left; doctor status + one account button on the right
 }
 
 /** Keep the cursor where it was when the screen is redrawn (new data arrives every few seconds). */
@@ -178,6 +179,10 @@ function keepFocus(fn) {
 
 R.draw = function draw() {
   keepFocus(() => {
+    if (api.sid && !api.state && api.online !== false) { // 1 Dec 2026: already signed in → a calm logo screen while the data comes, never the login page for a moment
+      helpButton(false); mountRoleMenu(false); ownerBar(false); document.body.className = 'signin' + (CALM ? ' calm' : '');
+      $('#body').innerHTML = '<div style="min-height:70vh;display:grid;place-items:center"><img src="/desk/img/okaybridge.svg" alt="OkayBridge" style="width:56px;height:56px;opacity:.9;animation:cdpulse 1.2s ease-in-out infinite"></div><style>@keyframes cdpulse{50%{opacity:.35}}</style>';
+      $('#modal').className = ''; $('#modal').innerHTML = ''; return; }
     if (!api.sid || !api.state) {
       // a new installation: nobody can sign in yet → the first setup instead of the sign-in page
       if (S.first === undefined) { S.first = null; api.post({ action: 'first_status' }).then(r => { S.first = !!(r && r.needed); S.here = r && r.here || null; S.brand = r && r.brand || null; S.hqUrlDefault = (r && r.hqUrl) || ''; if (S.first) { try { localStorage.removeItem('cd.users'); localStorage.removeItem('cd.device'); } catch { } } draw(); }).catch(() => { S.first = false; }); }
@@ -220,7 +225,7 @@ R.draw = function draw() {
       const B = $('#body'); const same = B.dataset.scr === S.screen; document.body.classList.toggle('noanim', same);
       if (!(same && B._last === bodyHtml)) { B.innerHTML = bodyHtml; B._last = bodyHtml; B.dataset.scr = S.screen; } }
     let mh = ''; try { mh = S.modal ? MODALS[S.modal[0]](S.modal[1]) : ''; } catch (e) { console.error(e); }
-    $('#modal').innerHTML = mh; $('#modal').className = mh ? 'on' : '';
+    { const M = $('#modal'); if (M._last !== mh || (mh && !M.firstChild) || (!mh && M.firstChild)) { M.innerHTML = mh; M._last = mh; } M.className = mh ? 'on' : ''; }
     try { applyDismiss(); } catch (e) { console.error(e); }
   });
 };

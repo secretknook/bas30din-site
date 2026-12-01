@@ -446,7 +446,7 @@ SCREENS.payq = () => { const up = unpaid();
 /* ================= New patient: the 4-step guide ================= */
 /* 0.9.40 (Alok, 29 Nov): with 2+ doctors the first question is which doctor — nothing picked in advance. Doctors giving their own token skip it. */
 const needDoc = () => role() !== 'doctor' && docsHere().filter(d => d.active !== false).length > 1;
-const W = () => S.w || (S.w = { step: needDoc() ? 'doc' : 'phone', ph: '' });
+const W = () => S.w || (S.w = { step: 'phone', ph: '' }); // 1 Dec 2026 (Alok): the doctor is chosen in the details step, not on a screen of its own first
 function wDocStep() {
   const ds = docsHere().filter(d => d.active !== false);
   return `<button class="cback" onclick="A.go('home')">← Home</button>${steps(1)}<div class="wq">${H('Which doctor?', 'Kis doctor ko dikhana hai?')}</div>
@@ -461,7 +461,7 @@ const backTo = (to, label = '← ' + H('Back', 'Wapas')) => `<button class="cbac
 function wPhone() {
   const w = W(); const d = digits(w.ph); const fam = d.length === 10 ? familyOf(d) : []; const part = d.length >= 5 && d.length < 10 ? findPeople(d).slice(0, 4) : [];
   setTimeout(() => { const i = $('#wph'); if (i && document.activeElement !== i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } });
-  return `${needDoc() ? backTo('doc', '← ' + esc((docsHere().find(d => d.id === W().doc) || {}).short || H('Back', 'Wapas'))) : `<button class="cback" onclick="A.go('home')">← Home</button>`}${steps(1)}
+  return `<button class="cback" onclick="A.go('home')">← Home</button>${steps(1)}
     <div class="wq">${H("Patient's mobile number?", 'Patient ka mobile number?')}</div><div class="hint" style="margin-bottom:16px">${H('Old patients and their family are found by themselves. No mobile?', 'Number daalte hi purane patient aur family khud mil jaayenge. Mobile nahi hai?')} <button class="link" onclick="A.wGo('new',{ph:''})">${H('Add without a number', 'Bina number ke jodo')}</button> · <button class="link" onclick="A.go('patients')">${H('Search by name', 'Naam se dhundho')}</button></div>
     <div style="display:grid;grid-template-columns:1fr 300px;gap:30px;align-items:start">
       <div><div class="phonebox"><select class="ccsel" aria-label="Country code" onchange="A.wCc(this.value)" style="border:0;background:none;font:inherit;font-weight:600;padding:0 4px">${CCS.map(([c, l]) => `<option value="${c}" ${(W().cc || '91') === c ? 'selected' : ''}>${l} +${c}</option>`).join('')}</select><input id="wph" value="${esc(d.replace(/^(\d{5})(\d)/, '$1 $2'))}" inputmode="numeric" maxlength="11" placeholder="98xxx xxxxx" oninput="A.wPh(this.value)" onkeydown="if(event.key==='Enter')A.wNext()"></div>
@@ -546,9 +546,11 @@ MODALS.mconfirm = () => { const c = S.mc; if (!c) return ''; setTimeout(() => { 
     <div class="foot"><button class="btn2" onclick="S.mc=null;A.modal(null)">← ${H('Back, change', 'Wapas, badlo')}</button><button class="btn" id="mcok" onclick="const f=S.mc.ok;S.mc=null;A.modal(null);f()">${H('Save', 'Theek hai, save')} <kbd class="kw">Enter</kbd></button></div></div>`; };
 A.mconfirm = (c, ok) => { S.mc = { ...c, ok }; A.modal('mconfirm'); };
 /* feedback 21 Nov: give the token for any doctor (not only the one chosen in the top bar), with department and room */
-function docPick() { const ds = doctorsAll().filter(d => d.active !== false); if (ds.length < 2 || role() === 'doctor') return '';
-  const cur = W().doc || curDocId();
-  return `<div class="fld" style="margin-bottom:16px"><label>${H('Which doctor?', 'Kis doctor ko dikhana hai?')}</label><div class="chips">${ds.map(d => `<button class="chip ${cur === d.id ? 'on' : ''}" onclick="A.wDoc('${d.id}')">${esc(d.short || d.name)}${d.dept || d.spec ? ' · ' + esc(d.dept || d.spec) : ''}${d.room ? ' · ' + esc(/^room\b/i.test(d.room) ? d.room : 'Room ' + d.room) : ''}${d.status !== 'in' ? ' · ' + H('out', 'bahar') : ''}</button>`).join('')}</div></div>`; }
+function docPick() { const ds = docsHere().filter(d => d.active !== false); if (ds.length < 2 || role() === 'doctor') return '';
+  const cur = W().doc || ''; const groups = {}; ds.forEach(d => { const k = d.dept || d.spec || H('Doctors', 'Doctors'); (groups[k] = groups[k] || []).push(d); });
+  const chip = d => { const n = todayVisits().filter(v => v.doc === d.id && v.status === 'waiting').length;
+    return `<button class="chip ${cur === d.id ? 'on' : ''}" style="${d.status && d.status !== 'in' ? 'opacity:.55' : ''}" onclick="A.wDoc('${d.id}')">${esc(d.short || d.name)}<span class="sm" style="margin-left:6px;opacity:.75">${d.status && d.status !== 'in' ? H('out', 'bahar') : n + ' ' + H('waiting', 'line')}</span></button>`; };
+  return `<div class="fld" style="margin-bottom:16px"><label>${H('Which doctor?', 'Kis doctor ko dikhana hai?')}</label>${Object.entries(groups).map(([g, list]) => `<div style="margin:6px 0 2px;font-size:12.5px;color:var(--mute,#6B7280)">${esc(g)}</div><div class="chips">${list.map(chip).join('')}</div>`).join('')}</div>`; }
 /* like their "Valid revisit — day 2 of 15" / "validity expired — renew" line */
 function validity(p, free) { if (!p) return ''; const fd = L().freeDays || 0; if (!fd) return '';
   const lv = lastVisit(p.id); if (!lv) return '';
@@ -601,7 +603,7 @@ Object.assign(A, {
     else if (w.step === 'new') { const miss = !String(S.f.nname || '').trim() ? H("Write the patient's name.", 'Patient ka naam likho.') : (S.f.ageMode === 'dob' ? !S.f.ndob : !Number(S.f.nage)) ? H('Write the age or date of birth.', 'Umar ya janm tithi likho.') : !S.f.sex ? H('Choose male / female.', 'Ladka / ladki chuno.') : '';   // 29 Nov 2026 (Alok): address is optional — fill it when the patient gives it
       if (miss) { toast(miss, true); return; } A.wGo('why', { pid: null }); }
     else if (w.step === 'pay') A.wConfirm(); },
-  wWhy(kind) { const w = W(); const p = w.pid ? patient(w.pid) : null;
+  wWhy(kind) { const w = W(); if (needDoc() && !w.doc) { toast(H('Choose the doctor first.', 'Pehle doctor chuniye.'), true); return; } const p = w.pid ? patient(w.pid) : null;
     if (kind === 'proc') { w.kind = kind; draw(); return; }
     const free = kind === 'follow' && w.pid ? freeTill(w.pid, w.doc || curDocId()) : null; const ef = emerFee();
     // emergency: chosen, or automatic after hours / Sunday (not for a free revisit); reception can switch it off on the next step
@@ -622,7 +624,7 @@ Object.assign(A, {
   wDoc(id) { W().doc = id; draw(); },
   wDocGo(id) { const w = W(); w.doc = id; w.step = w.pid ? 'why' : 'phone'; draw(); },
   /** Token for a patient already open (patient page): which doctor first when there are several, then the visit. */
-  wTokenFor(id) { A.wReset(); const p = patient(id); Object.assign(W(), { pid: id, ph: (p && p.phone) || '', kind: '' }); if (W().step !== 'doc') W().step = 'why'; go('newp'); },
+  wTokenFor(id) { A.wReset(); const p = patient(id); Object.assign(W(), { pid: id, ph: (p && p.phone) || '', kind: '' }); W().step = 'why'; go('newp'); },
   /** Typing the pin: at 6 digits the areas are fetched once and shown under the box. No redraw, so nothing jumps. */
   pinType(el) { const v = el.value.replace(/\D/g, '').slice(0, 6); if (el.value !== v) el.value = v; S.f.npin = v;
     if (v.length === 6) { if ((S.pinRes || {}).pin === v) A.pinShow(); else A.pinLook(); } else A.pinHide(); },
