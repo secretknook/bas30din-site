@@ -505,6 +505,7 @@ function wNew() {
         <div class="fld"><label>${H('Sex *', 'Ladka / ladki *')}</label>${chips('sex', [['F', H('Female', 'Mahila')], ['M', H('Male', 'Purush')], ['O', H('Other', 'Anya')]])}</div></div>
       <div style="display:grid;grid-template-columns:auto 1fr;gap:16px;align-items:end"><div class="fld"><label>${H('Guardian', 'Guardian')}</label>${chips('gRel', [['C/O', 'C/O'], ['S/O', 'S/O'], ['W/O', 'W/O'], ['D/O', 'D/O']])}</div>
         <div class="fld"><label>${H('Guardian / relative name', 'Guardian / rishtedaar ka naam')}</label>${inp('gname', H('Father, husband…', 'Pita, pati…'), 'autocomplete="off" style="text-transform:capitalize"')}</div></div>
+      ${docPick()}
       ${addrBlock()}
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px"><div class="fld"><label>${H('Referred by doctor', 'Kisne bheja (doctor)')}</label><input class="in" id="f_refby" list="refl" value="${esc(S.f.refby || '')}" placeholder="${H('Not referred', 'Kisi ne nahi')}" oninput="A.field('refby',this.value)"><datalist id="refl">${refs.map(r => `<option value="${esc(r)}">`).join('')}</datalist></div>
         <div class="fld"><label>${H('Second phone', 'Doosra phone')}</label>${inp('nph2', '', 'inputmode="numeric"')}</div></div>
@@ -565,7 +566,7 @@ function wWhy() {
   const w = W(); const p = w.pid ? patient(w.pid) : null; const free = p ? freeTill(p.id, W().doc || curDocId()) : null; const nf = feeFor('new'), ff = feeFor('follow');
   const procs = (L().treatments || []).filter(t => !/consult/i.test(t.n));
   return `${backTo(p && w.ph ? 'who' : w.pid ? 'phone' : 'new')}${steps(3)}<div class="wq">${H('Why have they come?', 'Kyun aaye hain?')}</div><div class="hint" style="margin-bottom:16px">${esc(p ? p.name : S.f.nname || '')}${p && lastVisit(p.id) ? ' · last visit ' + dayText(lastVisit(p.id).date, T()) : ''}</div>
-    ${docPick()}${validity(p, free)}${emerNow() ? `<div class="valid warn">${H(`${emerNow()} — emergency fee applies (${rs((emerFee() || {}).p || 0)})`, `${emerNow()} — emergency fees lagegi (${rs((emerFee() || {}).p || 0)})`)}</div>` : ''}${needReg(p) ? `<div class="valid">${H(`Registration ${rs(RULES().regFee)} will be added — ${p && p.regTill ? 'the year is over' : 'first visit'}`, `Registration ${rs(RULES().regFee)} judega — ${p && p.regTill ? 'saal khatam' : 'pehli baar'}`)}${RULES().regValid === 'life' ? H(' (valid for life)', ' (hamesha ke liye)') : H(' (valid 1 year)', ' (1 saal valid)')}</div>` : ''}
+    ${w.docInNew ? '' : docPick()}${validity(p, free)}${emerNow() ? `<div class="valid warn">${H(`${emerNow()} — emergency fee applies (${rs((emerFee() || {}).p || 0)})`, `${emerNow()} — emergency fees lagegi (${rs((emerFee() || {}).p || 0)})`)}</div>` : ''}${needReg(p) ? `<div class="valid">${H(`Registration ${rs(RULES().regFee)} will be added — ${p && p.regTill ? 'the year is over' : 'first visit'}`, `Registration ${rs(RULES().regFee)} judega — ${p && p.regTill ? 'saal khatam' : 'pehli baar'}`)}${RULES().regValid === 'life' ? H(' (valid for life)', ' (hamesha ke liye)') : H(' (valid 1 year)', ' (1 saal valid)')}</div>` : ''}
     <div class="choices">
       <button class="choice" onclick="A.wWhy('new')"><b>${H('New problem', 'Nayi problem')}</b><span class="hint">${H('First time, or a new problem', 'Pehli baar ya nayi takleef')}</span><span class="price">${rs(nf.p)}</span></button>
       <button class="choice" ${p ? '' : 'disabled style="opacity:.5"'} onclick="A.wWhy('follow')"><b>${free ? H('Revisit (free)', 'Revisit (free)') : p && lastVisit(p.id) ? H('Renew (validity over)', 'Renew (validity khatam)') : H('Follow-up', 'Dobara dikhane')}</b><span class="hint">${free ? `Paid on ${dayText(free.from, T())} · free till ${dayText(free.till, T())}` : p ? H('Coming back for the same problem', 'Usi problem ke liye wapas') : H('Only for someone who came before', 'Sirf pehle aaye patient ke liye')}</span><span class="price ${free ? 'free' : ''}">${free ? 'Free' : rs(ff.p)}</span></button>
@@ -590,18 +591,18 @@ function wDone() {
     <div><button class="cback" style="margin-top:18px" onclick="A.wReset();A.go('home')">← ${H('Home', 'Home')}</button></div></div>`;
 }
 Object.assign(A, {
-  wReset() { S.w = { step: needDoc() ? 'doc' : 'phone', ph: '' }; for (const k of Object.keys(S.f)) if (/^(n|sp_|rel|sex|src|ageMode|idOpen)/.test(k)) delete S.f[k]; },
+  wReset() { S.w = { step: 'phone', ph: '' }; /* 1 Dec 2026: doctor is picked inside the details step */ for (const k of Object.keys(S.f)) if (/^(n|sp_|rel|sex|src|ageMode|idOpen)/.test(k)) delete S.f[k]; },
   wGo(step, x = {}) { Object.assign(W(), { step }, x); draw(); },
   wCc(c) { W().cc = c; draw(); },
   nameSugg(v) { const el = document.getElementById('nsugg'); if (el) el.innerHTML = nameSuggHtml(v); },
   wPh(v) { W().ph = digits(v).slice(0, (W().cc || '91') === '91' ? 10 : 13); const d = W().ph; if (d.length === 10 || d.length === 5 || d.length < 5) draw(); },
   wKey(k) { const w = W(); if (k === '⌫') w.ph = w.ph.slice(0, -1); else if (k === '✓') return A.wNext(); else if (w.ph.length < 10) w.ph += k; draw(); },
-  wPick(id) { const p = patient(id); Object.assign(W(), { step: 'why', pid: id, ph: p.phone || W().ph, kind: '' }); draw(); },
+  wPick(id) { const p = patient(id); Object.assign(W(), { step: 'why', pid: id, ph: p.phone || W().ph, kind: '', docInNew: false }); draw(); },
   wNext() { const w = W();
     if (w.step === 'phone') { if ((w.cc || '91') !== '91') { if (w.ph.length < 6) { toast('Type the full number.', true); return; } return A.wGo('new', { pid: null, intl: '+' + w.cc + ' ' + w.ph }); }
       if (w.ph.length !== 10) { toast('Type all 10 digits of the mobile number.', true); return; } A.wGo(familyOf(w.ph).length ? 'who' : 'new', { pid: null }); }
     else if (w.step === 'new') { const miss = !String(S.f.nname || '').trim() ? H("Write the patient's name.", 'Patient ka naam likho.') : (S.f.ageMode === 'dob' ? !S.f.ndob : !Number(S.f.nage)) ? H('Write the age or date of birth.', 'Umar ya janm tithi likho.') : !S.f.sex ? H('Choose male / female.', 'Ladka / ladki chuno.') : '';   // 29 Nov 2026 (Alok): address is optional — fill it when the patient gives it
-      if (miss) { toast(miss, true); return; } A.wGo('why', { pid: null }); }
+      if (miss) { toast(miss, true); return; } if (needDoc() && docPick() && !w.doc) { toast(H('Choose the doctor.', 'Doctor chuniye.'), true); return; } A.wGo('why', { pid: null, docInNew: true }); }
     else if (w.step === 'pay') A.wConfirm(); },
   wWhy(kind) { const w = W(); if (needDoc() && !w.doc) { toast(H('Choose the doctor first.', 'Pehle doctor chuniye.'), true); return; } const p = w.pid ? patient(w.pid) : null;
     if (kind === 'proc') { w.kind = kind; draw(); return; }

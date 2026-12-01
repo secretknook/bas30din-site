@@ -1,0 +1,192 @@
+/* 30 Nov 2026 (Alok): Clinic Desk on a phone looks like a phone app — never the desktop squeezed.
+   Menu = drawer (⋯ or "Menu" at the bottom), a bottom tab bar, one column, nothing wider than the screen.
+   Same theme: cream, gold, Newsreader headings, IBM Plex Sans, cards. */
+.phnav{display:none}
+@media (max-width:760px){
+  html,body{overflow-x:hidden}
+  body.calm{font-size:16px}
+  /* layout: one column, menu out of the way */
+  body.calm.rmon .main,body.calm.rmon.rmhid .main,body.calm.rmon.rmhid.rmover .main{grid-template-columns:minmax(0,1fr)!important;transition:none}
+  body.calm.rmon #body,body.calm.rmon.rmhid #body{grid-column:1!important;padding-bottom:calc(76px + env(safe-area-inset-bottom))}
+  body.calm.rmon .offbar{grid-column:1}
+  body.calm.rmon.rmhid #rm{display:none}
+  body.calm.rmon.rmhid.rmover #rm{display:flex;visibility:visible;position:fixed;top:0;left:0;bottom:0;width:86vw;max-width:340px;z-index:80;padding:18px 14px calc(24px + env(safe-area-inset-bottom));border-right:1px solid var(--line);box-shadow:0 20px 60px rgba(22,33,58,.22);overflow:auto;animation:phin .2s ease}
+  body.calm.rmover::before{content:'';position:fixed;inset:0;background:rgba(22,33,58,.28);z-index:70}
+  @keyframes phin{from{transform:translateX(-24px);opacity:.5}to{transform:none;opacity:1}}
+  .rm .rmhide,.rm .rmfind kbd{display:none}
+  /* 30 Nov 2026 (Alok): no top bar on the phone — the screen starts with the content */
+  body.calm .chead{display:none!important}
+  body.calm.rmon #body{grid-row:1/-1!important;padding-top:env(safe-area-inset-top)}
+  .rmacc{display:flex;align-items:center;gap:12px;padding:4px 4px 14px;margin-bottom:12px;border-bottom:1px solid var(--line)}
+  .rmav{width:42px;height:42px;border-radius:50%;background:#EFE7D6;color:#8A6A1F;font-weight:700;display:grid;place-items:center;flex:none}
+  .rmwho{flex:1;min-width:0}.rmwho b{display:block;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.rmwho small{display:block;color:var(--mute);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .rmout{border:1px solid var(--line);background:#fff;border-radius:10px;height:36px;padding:0 12px;font:600 14px 'IBM Plex Sans',sans-serif;color:#8E2A22;flex:none}
+  .rmdoc{display:flex;align-items:center;gap:10px;width:100%;border:1px solid var(--line);background:#fff;border-radius:12px;height:44px;padding:0 12px;margin-bottom:12px;font:500 14.5px 'IBM Plex Sans',sans-serif;color:var(--ink);text-align:left}
+  .rmdoc b{width:10px;height:10px;border-radius:50%;background:#F59E0B;flex:none}.rmdoc.in b{background:#22C55E}
+  .rmdoc span{margin-left:auto;color:#8A6A1F;font-weight:600}
+  .rmdoc{white-space:nowrap;overflow:hidden}.rmdoc span{flex:none}
+  .rmlang{display:flex;width:100%;margin:0 0 12px;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#fff}.rmlang button{flex:1;height:38px;border:0;background:none;font:500 14px 'IBM Plex Sans',sans-serif;color:var(--ink)}.rmlang button.on{background:var(--ink);color:#fff}
+  /* (top bar rules below stay for the computer-size phone fallback) */
+  .chead{gap:8px!important;padding:10px 12px!important;min-height:56px}
+  .chead .cname{font-size:18px;min-width:0;flex:1 1 auto;overflow:hidden;white-space:nowrap;gap:8px}
+  .chead .cname .clogo{flex:none;width:30px;height:30px;font-size:13px}
+  .chead .sp{display:none}
+  body.calm .chead .dpill{font-size:0!important;padding:10px;gap:0;color:transparent!important}body.calm .chead .dpill b{width:12px;height:12px}
+  .chead .net{font-size:12px!important;white-space:nowrap}
+  .chead .menu{position:fixed!important;left:12px!important;right:12px!important;top:62px!important;width:auto!important;max-width:none!important}
+  /* bottom tab bar */
+  .phnav{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:60;background:#FFFDF8;border-top:1px solid var(--line);padding:6px 6px calc(6px + env(safe-area-inset-bottom));box-shadow:0 -6px 20px rgba(22,33,58,.06)}
+  .phnav a{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;gap:3px;padding:6px 2px;border-radius:12px;color:var(--mute);font-size:11.5px;font-weight:600;text-decoration:none;position:relative;cursor:pointer}
+  .phnav a svg{width:23px;height:23px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+  .phnav a span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .phnav a.on{color:#8A6A1F;background:#F5EEDD}
+  .phnav a em{position:absolute;top:2px;left:calc(50% + 6px);font-style:normal;font-size:10.5px;font-weight:700;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:#8A6A1F;color:#fff;display:grid;place-items:center}
+  /* page frame */
+  body.calm.rmon .cwrap,body.calm.rmon .cwrap.wide,.cwrap{max-width:none!important;padding:14px 14px 24px!important}
+  .ctitle{flex-wrap:wrap;gap:4px}.ctitle h1{font-size:26px}.ctitle .sub{width:100%}
+  .cback{font-size:15px}
+  /* every grid → one column (two for small cards) */
+  .grid2,.g2,.g3,.g4,.two,.dcols,.cgrid,.ppwrap,.tpg,.ppsplit,.rpg3,.rpgm,.rpgc,.h37g2,.h37g2.even,.mscgrid,.cons9{grid-template-columns:minmax(0,1fr)!important}
+  .grid,.grid.panel{grid-template-columns:minmax(0,1fr)!important}
+  .keypad{display:none!important} /* the phone has its own number keyboard */
+  .newpwrap,.np2,.npgrid{grid-template-columns:minmax(0,1fr)!important;flex-direction:column!important}
+  .dstats,.wkpis,.h37g4,.rpg4{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+  .doors{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:10px!important}
+  .door{min-height:0!important;padding:14px!important;gap:6px!important;border-radius:16px!important}
+  .door .ic{width:42px!important;height:42px!important;border-radius:12px!important}.door .ic svg{width:22px;height:22px}
+  .door b{font-size:16.5px!important;line-height:1.2}.door span{font-size:13px!important}.door .n{font-size:14px!important}
+  .card{border-radius:14px}
+  table{display:block;overflow-x:auto;-webkit-overflow-scrolling:touch;max-width:100%}
+  img,svg,video,canvas{max-width:100%}
+  input,select,textarea{font-size:16px!important} /* no zoom-in on iPhone */
+  /* tabs / chips / segments scroll sideways instead of squashing */
+  .seg,.tabs,.chips,.c4tools,.roles,.often,.lchips{flex-wrap:nowrap!important;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none;max-width:100%}
+  .seg::-webkit-scrollbar,.tabs::-webkit-scrollbar,.chips::-webkit-scrollbar,.c4tools::-webkit-scrollbar{display:none}
+  .seg>*,.tabs>*,.chips>*,.c4tools>*{flex:none}
+  /* popups become bottom sheets */
+  #modal.on{align-items:flex-end!important;padding:0!important}
+  #modal .mbox,#modal .sheet,#modal .modal{width:100%!important;max-width:none!important;max-height:92vh;border-radius:20px 20px 0 0!important;margin:0!important;overflow:auto}
+
+  /* doctor Today */
+  .dh5{gap:12px!important}
+  .dh5 .dnow{flex-wrap:wrap;padding:14px 16px!important;gap:12px!important}.dh5 .dnow .btn{width:100%;justify-content:center}
+  .dh5 .prow{grid-template-columns:52px minmax(0,1fr) auto!important;gap:10px!important}
+  .dh5 .prow>.m2:nth-child(3){display:none}
+  .dh5 .prow .btn2{padding:0 12px;height:38px;font-size:14px}
+  .dh5 .pr,.dh5 .nx{padding:12px 14px!important}
+  .dh5 .brief{margin:8px 0 0!important;grid-template-columns:96px minmax(0,1fr)!important}.dh5 .brief>*{font-size:14px!important}
+  /* waiting list */
+  .dwl .r{grid-template-columns:48px minmax(0,1fr) auto!important;gap:10px!important;padding:12px 14px!important}.dwl .r>.due{display:none}
+  .dwl .acts{flex-direction:column}.dwl .acts>*{width:100%;justify-content:center}
+  /* consult: one column — patient on top, then the paper, buttons full width */
+  .c4{padding:0 0 24px!important}
+  .c4strip{flex-wrap:wrap!important;gap:10px!important;padding:12px 14px!important;position:static!important}
+  .c4strip>*{max-width:100%}
+  .c4body,.c4wrap,.c4grid{display:flex!important;flex-direction:column!important;gap:12px!important}
+  .c4body>*,.c4main,.c4main section,.c4main .c4sec{min-width:0!important;max-width:100%!important}
+  .c4rail{width:auto!important;max-width:none!important;position:static!important;order:2}
+  .c4main{order:1;border-radius:14px}
+  .c4tools{padding:8px 10px!important;gap:6px!important;position:sticky;top:0;z-index:5;background:#fff}
+  .c4vts{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+  .c4g2{grid-template-columns:minmax(0,1fr)!important}
+  .c4m{grid-template-columns:minmax(0,1fr) minmax(0,1fr)!important;row-gap:8px!important}
+  .c4m>*:first-child{grid-column:1/-1}
+  .c4end{flex-wrap:wrap!important;gap:8px!important;padding:12px!important}
+  .c4end>*{flex:1 1 auto}.c4end .c4print,.c4end .btn{flex:1 1 100%;justify-content:center}
+  .c4end span[style*="flex:1"]{display:none}
+}
+@media (max-width:760px){
+  /* 30 Nov 2026 (Alok): less on the phone screen — numbers and names only, no helper lines */
+  .chead{min-height:52px;padding:8px 14px!important}
+  .chead .cname{font-size:0!important;gap:0;flex:1 1 auto} /* Alok: no clinic name in the phone top strip — just the OkayBridge mark */
+  .chead .cname .clogo{width:32px;height:32px;border-radius:9px}
+  .chead .meav{width:36px;height:36px;font-size:13px}
+  .ctitle{margin-bottom:12px!important}.ctitle h1{font-size:24px!important;line-height:1.15}
+  .h37 .ctitle .sub{display:none}
+  .h37{padding-top:14px!important}
+  .h37k{padding:14px!important;gap:2px}.h37k .sm:last-child{display:none}.h37k .h37n{font-size:26px!important}
+  .h37g4{gap:10px!important}
+  .card.now{padding:12px 14px!important;gap:12px!important;align-items:center}
+  .card.now .ic{width:36px!important;height:36px!important;font-size:16px!important;border-radius:10px!important;flex:none}
+  .card.now .k{display:none}.card.now .v{font-size:15px!important;line-height:1.3}
+  .card.now .btn{height:38px;padding:0 14px;font-size:14px}
+  .card.now>button[aria-label],.card.now .x{display:none}
+  .morelink{margin-top:10px!important}
+}
+@media (max-width:380px){
+  .phnav a{font-size:10.5px}
+}
+
+/* v0.3.34 — whole-app phone fit: nothing may be wider than the screen */
+@media (max-width:760px){
+  html,body{overflow-x:hidden}
+  body.calm #body{overflow-x:hidden;max-width:100vw}
+  #body :where(div,section,form,label,article,aside,header,footer,li,fieldset){min-width:0}
+  #body :where(input,select,textarea,button,img,svg,canvas,video,iframe,pre){max-width:100%}
+  #body :where(input,select,textarea){min-width:0}
+  /* only grids that are wider than the screen get one column (set by phoneFit) */
+  #body .phfit{grid-template-columns:minmax(0,1fr)!important}
+  #body .phfit>*{grid-column:auto!important}
+  /* inline flex rows wrap instead of pushing wider */
+  #body [style*="display:flex"]:not(.phkeep),#body [style*="display: flex"]:not(.phkeep){flex-wrap:wrap}
+  #body [style*="width:"]:not(.phkeep){max-width:100%}
+  /* wide tables scroll inside their own box */
+  #body table:not(.phkeep){display:block;max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}
+  /* popups and sheets fit the phone */
+  .modal,.mbox,.sheet,.dsheet,.m3sheet,.popup,.dlg{max-width:100vw!important;box-sizing:border-box}
+  .modal .mbox,.mbox{width:calc(100vw - 20px)!important;margin:10px auto!important}
+  .modal [style*="grid-template-columns"],.mbox [style*="grid-template-columns"]{grid-template-columns:minmax(0,1fr)!important}
+  .chips{max-width:100%}
+  /* rows that must wrap on a phone */
+  .zrow,.setrow,.msrow,.lrow,.rprow,.rpleg,.rpx,.zh{flex-wrap:wrap}
+  .zrow>[style*="flex:1"],.setrow>[style*="flex:1"]{flex-basis:60%}
+  .mbar35{width:72px}.vl35{display:none}
+  .morepg{grid-template-columns:minmax(0,1fr)!important;gap:10px!important}
+  .morepg button{padding:14px 16px!important;gap:12px!important}
+  .rphead{padding:16px!important;gap:14px!important}.rphead h1{font-size:26px!important}
+  .rprange{flex:1 1 100%!important;max-width:100%;box-sizing:border-box}
+  .rpbars{grid-template-columns:36px minmax(0,1fr)!important}
+  #body a.link{overflow-wrap:anywhere}
+  .setrow .link,.msrow .link{white-space:normal}
+  .npphoto{position:static!important;margin:0 0 12px auto;display:flex!important;width:max-content}
+}
+
+/* v0.3.35 — setup wizard (and masters inside it) on the phone */
+@media (max-width:760px){
+  .w7r{overflow:hidden}
+  .w7r .w{display:flex!important;flex-direction:column;min-height:0!important;height:100%!important}
+  .w7r .side{flex:none;padding:calc(10px + env(safe-area-inset-top)) 16px 10px!important;overflow:visible!important;gap:8px}
+  .w7r .side>:first-child{font-size:15px}
+  .w7r .cl{margin:0!important;padding:0!important;background:none!important}
+  .w7r .cl b{font-size:14px;opacity:.85}.w7r .cl span{display:none!important}
+  .w7r .steps{flex-direction:row!important;gap:6px!important;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;margin:0 -16px;padding:0 16px}
+  .w7r .steps::-webkit-scrollbar{display:none}
+  .w7r .st{flex:none;padding:6px 10px 6px 6px!important;gap:8px!important;font-size:14px!important;border-radius:99px!important}
+  .w7r .st:not(.on) span{display:none}
+  .w7r .st small{display:none!important}
+  .w7r .sfoot{display:none!important}
+  .w7r .main{flex:1;min-height:0;height:auto!important}
+  .w7r .top{height:auto!important;padding:10px 16px!important;gap:10px!important;font-size:13px!important;flex-wrap:nowrap;white-space:nowrap}
+  .w7r .top .saved,.w7r .top .saved+span{display:none}
+  .w7r .top .prog{flex:1;min-width:40px}
+  .w7r .top .sp{display:none}
+  .w7r .body{padding:18px 16px 24px!important;overflow:auto!important;-webkit-overflow-scrolling:touch}
+  .w7r h1{font-size:25px!important}
+  .w7r .g2,.w7r .g3,.w7r .split,.w7r .kv{grid-template-columns:minmax(0,1fr)!important}
+  .w7r .g4{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+  .w7r .split{height:auto!important}
+  .w7r .foot{height:auto!important;padding:10px 16px calc(10px + env(safe-area-inset-bottom))!important}
+  .w7r .dlg>div{width:calc(100vw - 20px)!important;padding:18px!important}
+  .w7r :where(div,section,form,label){min-width:0}
+  .w7r :where(input,select,textarea,table,img){max-width:100%}
+  .w7r table{display:block;overflow-x:auto}
+  /* setup lists: no desktop column header; each row becomes a small card */
+  .w7r .tr.th{display:none!important}
+  .w7r .tr:not(.th){display:flex!important;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:12px 14px!important}
+  .w7r .tr:not(.th)>:first-child{flex:1 1 100%}
+  .w7r .tr:not(.th)>*{min-width:0}
+  .w7r .body [style*="grid-template-columns"]:not(.tr):not(.phkeep){grid-template-columns:minmax(0,1fr)!important}
+  .w7r .body [style*="grid-column"]{grid-column:auto!important}
+  .setcols{grid-template-columns:minmax(0,1fr)!important}
+  .setcols .stg+.stg{margin-top:0}
+}

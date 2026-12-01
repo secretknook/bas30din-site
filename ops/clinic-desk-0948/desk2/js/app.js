@@ -278,7 +278,7 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Enter' && S.screen === 'home' && !S.modal && window.A.primary && !e.repeat && !['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON', 'A'].includes((document.activeElement || {}).tagName)) { e.preventDefault(); window.A.primary(); }
   if (e.key === 'Escape') { if (S.modal) A.modal(null); else if (CALM && S.screen !== 'home') go('home'); else if (S.pick || S.regOpen) { S.pick = null; S.newOn = ''; S.regOpen = false; R.draw(); } else if (S.docMenu) A.set('docMenu', false); }
 });
-document.addEventListener('click', e => { if ((S.docMenu || S.brMenu) && !e.target.closest('.dwrap')) { S.docMenu = false; S.brMenu = false; R.draw(); } });
+document.addEventListener('click', e => { if ((S.docMenu || S.brMenu) && !(e.composedPath ? e.composedPath() : []).some(n => n && n.classList && n.classList.contains('dwrap')) && !e.target.closest('.dwrap')) { S.docMenu = false; S.brMenu = false; R.draw(); } });
 window.addEventListener('hashchange', () => { const h = location.hash.slice(1); if (h && h !== S.screen && SCREENS[h]) { S.screen = h; R.draw(); } });
 
 S.screen = location.hash.slice(1);

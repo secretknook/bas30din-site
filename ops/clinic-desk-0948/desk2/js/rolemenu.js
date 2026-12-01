@@ -174,7 +174,7 @@ export function roleMenuHtml() {
   const m = me(); const ini = String(m.name || '?').replace(/^Dr\.?\s*/i, '').split(' ').filter(Boolean).map(w => w[0]).slice(0, 2).join('').toUpperCase();
   const d = doctor(); const docIn = d.status === 'in';
   const phAcc = isPhone() ? `<div class="rmacc"><span class="rmav">${esc(ini)}</span><div class="rmwho"><b>${esc(m.name || '')}</b><small>${esc(jobName(curJob()))} · ${esc(L().name || '')}</small></div><button class="rmout" onclick="A.logout()">${H('Sign out', 'Sign out')}</button></div>
-    ${['doctor', 'owner'].includes(m.role) || curJob() === 'doctor' ? `<button class="rmdoc ${docIn ? 'in' : ''}" onclick="A.doc('${docIn ? 'out' : 'in'}'${docIn ? ',15' : ''})"><b></b>${esc(d.short || d.name || '')} · ${docIn ? H('In clinic', 'Clinic mein') : H('Stepped out', 'Bahar')}<span>${docIn ? H('Step out', 'Bahar jao') : H("I'm back", 'Aa gaye')}</span></button>` : ''}` : '';
+    ${['doctor', 'owner'].includes(m.role) || curJob() === 'doctor' ? `<button class="rmdoc ${docIn ? 'in' : ''}" onclick="A.doc('${docIn ? 'out' : 'in'}'${docIn ? ',15' : ''})"><b></b>${esc(d.short || d.name || '')} · ${docIn ? H('In clinic', 'Clinic mein') : H('Stepped out', 'Bahar')}<span>${docIn ? H('Step out', 'Bahar jao') : H("I'm back", 'Aa gaye')}</span></button>` : ''}<div class="seg rmlang"><button class="${curLang() === 'hl' ? 'on' : ''}" onclick="A.lang('hl')">Hinglish</button><button class="${curLang() === 'en' ? 'on' : ''}" onclick="A.lang('en')">English</button></div>` : '';
   return `${phAcc}<div class="rmtop"><label class="rmfind"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="rmq" placeholder="${H('Search…', 'Dhundho…')}" value="${esc(S.rmQ || '')}" autocomplete="off" oninput="A.rmFind(this.value)" onkeydown="A.rmKey(event)"><kbd>Ctrl K</kbd></label>${hideBtn}</div>
     ${resultsHtml()}${S.rmQ && S.rmQ.trim() ? '' : sw + out}`;
 }
@@ -210,8 +210,11 @@ let wasPhone = isPhone(); window.addEventListener('resize', () => { const p = is
 export const menuDots = () => isPhone() ? '' : `<button class="rmdots" title="${H('Menu', 'Menu')}" onclick="A.rmToggle()" aria-label="Menu">⋯</button>`; // phone: "Menu" lives in the bottom bar
 /** Ctrl+K → the Dhundho box. */
 export function focusFind() { if (!pinned()) { S.rmOpen = true; draw(); } setTimeout(() => { const i = document.getElementById('rmq'); if (i) { i.focus(); i.select(); } }, 30); }
-document.addEventListener('click', e => { if (S.rmOpen && !pinned() && !e.target.closest('#rm') && !e.target.closest('.rmdots') && !e.target.closest('#phnav')) { S.rmOpen = false; draw(); }
-  if (S.rmJobOpen && !e.target.closest('.rmjob')) { S.rmJobOpen = false; draw(); } });
+// 1 Dec 2026: a tap can redraw the menu before this runs, which takes the tapped button off the page — so check the path the tap travelled, not where the button is now
+document.addEventListener('click', e => { const path = e.composedPath ? e.composedPath() : []; const inside = sel => path.some(n => n && n.matches && n.matches(sel)) || !!(e.target.closest && e.target.closest(sel));
+  if (!document.contains(e.target) && !path.length) return;
+  if (S.rmOpen && !pinned() && !inside('#rm') && !inside('.rmdots') && !inside('#phnav')) { S.rmOpen = false; draw(); }
+  if (S.rmJobOpen && !inside('.rmjob')) { S.rmJobOpen = false; draw(); } });
 void api;
 
 /* ---------- "Settings" at the bottom of a staff menu: this person's own settings ---------- */

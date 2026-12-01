@@ -33,8 +33,15 @@ function startRx(v) {
   if (A.padOpen35) A.padOpen35(v); // 0.9.35: bring back the saved draft + the patient's health answers
 }
 
+
+/* 1 Dec 2026 (Alok): ready-made sets follow this doctor's speciality — a physician never sees "After extraction".
+   Starter sets carry their speciality in the id (dental0, skin3…); sets the doctor saved himself always stay. */
+const SET_KEY = [[/dent|tooth/i, 'dental'], [/derm|skin|hair/i, 'skin'], [/paed|pediat|child/i, 'child'], [/gyn|obst/i, 'gynae'], [/cardio|heart/i, 'cardio'], [/eye|ophth|optom/i, 'eye'], [/physio|ortho/i, 'physio'], [/general|physician|medicine|family|gp\b|mbbs/i, 'general']];
+function mySets() { const all = L().sets || []; const d = doctor(); const t = [d.spec, d.dept].filter(Boolean).join(' ');
+  const keys = SET_KEY.filter(([re]) => re.test(t)).map(([, k]) => k); if (!keys.length) return all;
+  return all.filter(x => { const m = /^(skin|dental|child|general|eye|gynae|cardio|physio)\d+$/.exec(String(x.id || '')); return !m || keys.includes(m[1]); }); }
 /* ---------- speciality sections: dental tooth chart, eye refraction ---------- */
-const specOn = k => { const d = doctor(); const t = (L().type || '') + ' ' + (d.spec || ''); const box = (L().boxes || {})['m_' + (k === 'dental' ? 'tooth' : 'eye')] !== false;
+const specOn = k => { const d = doctor(); const own = [d.spec, d.dept].filter(Boolean).join(' '); const t = own || (L().type || ''); // 1 Dec 2026: this doctor's own speciality decides, the clinic type only when the doctor has none const box = (L().boxes || {})['m_' + (k === 'dental' ? 'tooth' : 'eye')] !== false;
   return box && (k === 'dental' ? /dental|dent|tooth/i.test(t) : /eye|ophth|optom/i.test(t)); };
 const TF = ['Caries', 'Filled', 'Missing', 'RCT done', 'Crown', 'Mobile', 'Broken', 'Impacted', 'Sensitive'];
 const TT = ['Filling', 'RCT', 'Crown', 'Extraction', 'Scaling', 'Implant', 'Bridge', 'Watch'];
@@ -150,7 +157,7 @@ function chargeBox(v) { const tr = (L().treatments || []).filter(t => !/consult|
   return `<div class="c2chg"><span class="lbl">${H('Done today — goes to the bill', 'Aaj kiya — bill mein jaayega')}</span><div class="tapchips">${top.map(t => { const i = S.charges.findIndex(c => c.n === t.n); const sel = i >= 0 && S.charges[i].on;
     return `<button class="${sel ? 'on' : ''}" onclick="A.chgTog('${esc(t.n).replace(/'/g, "\\'")}',${Number(t.p)},${Number(t.gst || t.g || 0)})">${esc(t.n)} <span class="sm">₹${Number(t.p).toLocaleString('en-IN')}</span></button>`; }).join('')}</div>${on.length ? `<div class="sm">${on.length} ${H('item(s) will wait at reception with the consult fee', 'cheezein consult fee ke saath reception par')}</div>` : ''}</div>`; }
 function consult2(v, w) {
-  const p = patient(v.pid) || {}; const d = doctor(); const vt = { ...(v.vitals || {}), ...((S.ex || {}).vit || {}) }; const sets = L().sets || []; const C = cat();
+  const p = patient(v.pid) || {}; const d = doctor(); const vt = { ...(v.vitals || {}), ...((S.ex || {}).vit || {}) }; const sets = mySets(); const C = cat();
   const rx = rxOf(v.pid).filter(x => !x.newer); const last = rx[0]; const nv = visitsOf(v.pid).length; const labs = (L().labs || []).filter(x => x.pid === v.pid);
   const tests = String(S.f.rx_tests || '').split(',').map(x => x.trim()).filter(Boolean); const H0 = hxInit(p); const allergy = H0.allergies || p.allergies || '';
   const voiceOn = !(L().lic && !L().lic.mods.includes('voice')) && scr('voice'); const ord = n => n === 1 ? '1st' : n === 2 ? '2nd' : n === 3 ? '3rd' : n + 'th';
@@ -222,7 +229,7 @@ function c3box(key, label, val, ph, on) { return `<div class="c3f"><label>${labe
 function consult3(v, w) {
   const p = patient(v.pid) || {}; const x = p.x || {}; const C = cat(); const ex = S.ex || (emrReset(v), S.ex); const H0 = hxInit(p); const allergy = H0.allergies || p.allergies || '';
   const rx = rxOf(v.pid).filter(r => !r.newer); const last = rx[0]; const nv = visitsOf(v.pid).length; const ph = A.photoOf ? A.photoOf(p) : '';
-  const sets = L().sets || []; const voiceOn = !(L().lic && !L().lic.mods.includes('voice')) && scr('voice'); const MF = medFlags(p, H0, S.meds, { ...(v.vitals || {}), ...(ex.vit || {}) });
+  const sets = mySets(); const voiceOn = !(L().lic && !L().lic.mods.includes('voice')) && scr('voice'); const MF = medFlags(p, H0, S.meds, { ...(v.vitals || {}), ...(ex.vit || {}) });
   const tests = String(S.f.rx_tests || '').split(',').map(t => t.trim()).filter(Boolean); const ps = payState(v); const due = ps.bill && ps.bill.due ? ps.bill.due : 0;
   const vt = ex.vit || (ex.vit = {}); const exam = ex.exam || (ex.exam = {});
   const tile = (k, l, u, ph0) => `<div class="c3vt ${vt[k] ? '' : 'e'} ${vt[k] && VR[k] && VR[k](vt[k]) ? 'bad' : ''}"><label>${l}</label><span><input value="${esc(vt[k] || '')}" placeholder="${ph0 || '—'}" inputmode="decimal" oninput="S.ex.vit.${k}=this.value"><i>${u}</i></span></div>`;
@@ -311,7 +318,7 @@ function consult3(v, w) {
 function consult4(v, w) {
   const p = patient(v.pid) || {}; const x = p.x || {}; const C = cat(); const ex = S.ex || (emrReset(v), S.ex); const H0 = hxInit(p); const allergy = H0.allergies || p.allergies || '';
   const rx = rxOf(v.pid).filter(r => !r.newer); const last = rx[0]; const nv = visitsOf(v.pid).length; const ph = A.photoOf ? A.photoOf(p) : '';
-  const sets = L().sets || []; const voiceOn = !(L().lic && !L().lic.mods.includes('voice')) && scr('voice'); const MF = medFlags(p, H0, S.meds, { ...(v.vitals || {}), ...(ex.vit || {}) });
+  const sets = mySets(); const voiceOn = !(L().lic && !L().lic.mods.includes('voice')) && scr('voice'); const MF = medFlags(p, H0, S.meds, { ...(v.vitals || {}), ...(ex.vit || {}) });
   const tests = String(S.f.rx_tests || '').split(',').map(t => t.trim()).filter(Boolean); const ps = payState(v); const due = ps.bill && ps.bill.due ? ps.bill.due : 0;
   const vt = ex.vit || (ex.vit = {}); const exam = ex.exam || (ex.exam = {});
   const tile = (k, l, u) => `<div class="c4vt ${vt[k] ? '' : 'e'} ${vt[k] && VR[k] && VR[k](vt[k]) ? 'bad' : ''}"><label>${l}</label><span><input value="${esc(vt[k] || '')}" placeholder="—" inputmode="decimal" oninput="S.ex.vit.${k}=this.value"><i>${u}</i></span></div>`;
@@ -488,7 +495,7 @@ body:has(.c3bar) .tcbtn{bottom:92px!important}body:has(.c3bar) #w7help{bottom:88
 `; document.head.appendChild(st); }
 
 function pad(v) {
-  const p = patient(v.pid) || {}; const vt = v.vitals || {}; const sets = L().sets || []; const C = cat();
+  const p = patient(v.pid) || {}; const vt = v.vitals || {}; const sets = mySets(); const C = cat();
   const last = rxOf(v.pid)[0]; const tests = String(S.f.rx_tests || '').split(',').map(x => x.trim()).filter(Boolean);
   const dxq = String(S.f.rx_finding || '').toLowerCase(); const dxs = C.dx.filter(d => !dxq || d.toLowerCase().includes(dxq)).slice(0, 8);
   return `<div class="card rxpad">
@@ -572,7 +579,7 @@ const line = (k, label, text) => `<div class="ln x" onclick="A.padOpen('${k}')">
 /** An open part of the sheet, with a quiet "done" to fold it back into a line. */
 const part = (k, label, body) => `<div class="lnx" id="px_${k}"><div class="lh"><span class="k">${label}</span><button class="lnk" onclick="A.padOpen('${k}',0)">${H('Done', 'Ho gaya')}</button></div>${body}</div>`;
 function pad9(v, w) {
-  const p = patient(v.pid) || {}; const vt = { ...(v.vitals || {}), ...((S.ex || {}).vit || {}) }; const sets = L().sets || []; const C = cat();
+  const p = patient(v.pid) || {}; const vt = { ...(v.vitals || {}), ...((S.ex || {}).vit || {}) }; const sets = mySets(); const C = cat();
   const last = rxOf(v.pid)[0]; const labs = (L().labs || []).filter(x => x.pid === v.pid); const H0 = hxInit(p); const O = po();
   const tests = String(S.f.rx_tests || '').split(',').map(x => x.trim()).filter(Boolean); const nv = visitsOf(v.pid).length;
   const vit = [['bp', 'BP'], ['temp', 'Temp'], ['spo2', 'SpO₂'], ['sugar', 'Sugar'], ['wt', 'Wt']].filter(([k]) => vt[k]).slice(0, 3).map(([k, l]) => `${l} <b>${esc(vt[k])}</b>`);
