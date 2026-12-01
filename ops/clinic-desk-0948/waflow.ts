@@ -12,7 +12,7 @@ import { createPrivateKey, privateDecrypt, constants, createDecipheriv, createCi
 import { readFileSync, existsSync } from 'node:fs';
 import { DateTime } from 'luxon';
 import type { Db } from '../db/index.ts';
-import { clip, phoneFull, today, minuteOf, now, TZ } from '../lib/util.ts';
+import { clip, phoneFull, phone10, today, minuteOf, now, TZ } from '../lib/util.ts';
 import { textTo, type Msg } from '../whatsapp/messages.ts';
 import { queueOutbox } from '../whatsapp/outbox.ts';
 import { waCfg } from '../whatsapp/connect.ts';
@@ -242,6 +242,7 @@ export async function frontDesk(db: Db, clinicId: string, phone: string, name: s
     await queueOutbox(db, clinicId, [{ messaging_product: 'whatsapp', to: phone, type: 'document', document: { link: pdf, filename: `Appointment ${DateTime.fromISO(v.day).toFormat('d LLL')} - ${v.L.clinic.name}.pdf`, caption: en ? '🧾 Your appointment receipt' : '🧾 Aapke appointment ki receipt' } } as any]);
     return true;
   }
+  if (btn === 'wf_ack') return true;
   if (btn === 'wf_team') {
     await db.query(`INSERT INTO calls (id, clinic_id, kind, phone, name, reason) VALUES ($1,$2,'cb',$3,$4,$5)`, ['c' + Math.random().toString(36).slice(2, 10), clinicId, phone, clip(name, 40), 'Asked to talk (WhatsApp)']).catch(() => null);
     await queueOutbox(db, clinicId, [textTo(phone, en ? 'Thank you. Someone from our team will call you soon.' : 'Dhanyavaad. Hamari team aapko jald hi call karegi.')]);
@@ -275,7 +276,10 @@ async function formDone(db: Db, clinicId: string, phone: string, waName: string,
     });
   } catch (e: any) {
     const why = String(e?.message || '').replace(/^(CLASH|QUOTA):/, '').replace(/\s*\([^)]*\)/g, '').trim(); // never show another patient's name
-    await queueOutbox(db, clinicId, [textTo(phone, T.sorry(en, why ? why.charAt(0).toLowerCase() + why.slice(1) : (en ? 'that time was just taken.' : 'yeh samay abhi book ho gaya.')))]);
+    const tm = why.match(/(\d{1,2}:\d{2}\s?[AP]M).*?(?:next free|nearest free)[^0-9]*(\d{1,2}:\d{2}\s?[AP]M)/i);
+    const msg = tm ? (en ? `${tm[1]} was just booked by someone else. The next free time is ${tm[2]}.` : `${tm[1]} ka samay abhi kisi aur ne book kar liya. Agla khaali samay ${tm[2]} hai.`)
+      : /taken|booked|clash|full|not free/i.test(why) || !why ? (en ? 'that time was just booked by someone else.' : 'yeh samay abhi kisi aur ne book kar liya.') : (en ? why.charAt(0).toLowerCase() + why.slice(1) : 'yeh booking abhi nahi ho paayi.');
+    await queueOutbox(db, clinicId, [textTo(phone, T.sorry(en, msg))]);
     const m = await formMsg(db, clinicId, phone, name, en); if (m) await queueOutbox(db, clinicId, [m]);
     return;
   }
@@ -422,4 +426,90 @@ function pdfDoc(clinic: string, address: string, phone: string, ref: string, row
   objs.forEach((o, i) => { offs.push(Buffer.byteLength(out)); out += `${i + 1} 0 obj\n${o}\nendobj\n`; });
   const x = Buffer.byteLength(out); out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n` + offs.map(o => String(o).padStart(10, '0') + ' 00000 n \n').join('') + `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${x}\n%%EOF`;
   return Buffer.from(out, 'latin1');
+}
+
+/* ---------------- typed questions (English, Hinglish, Hindi) ---------------- */
+const NORM = (s: string) => String(s || '').toLowerCase().replace(/[?!.,।]/g, ' ').replace(/\s+/g, ' ').trim();
+const HAS = (t: string, re: RegExp) => re.test(t);
+const R_DOC = /(doctor|docter|doctr|dr\b|dr\.|daktar|डॉक्टर|डाक्टर|डॉ|sir|madam|mam)/;
+const R_AVAIL = /(hai|hain|he\b|available|avail|aaye|aaya|aayi|aayenge|aayengi|aa gaye|aa gayi|aaenge|baithe|baithenge|milenge|milega|present|today|aaj|kab|abhi|now|है|हैं|आए|आये|आएंगे|आएँगे|आयेंगे|मिलेंगे|बैठे|बैठेंगे|आज|कब|अभी)/;
+const R_TIME = /(timing|timings|time table|open|close|closing|opening|khul|khula|band|samay|kitne baje|kab tak|kab se|समय|टाइम|खुल|बंद|कितने बजे)/;
+const R_FEE = /(fee|fees|charge|charges|kitna|kitni|kitne|price|cost|rate|paisa|paise|consultation|फीस|शुल्क|कितना|कितनी|कितने|पैसे|चार्ज)/;
+const R_WHERE = /(address|location|locate|kaha|kahan|kidhar|where|direction|map|pata|पता|कहाँ|कहां|किधर|लोकेशन|एड्रेस)/;
+const R_MINE = /(my appointment|my booking|mera appointment|meri appointment|meri booking|mera token|my token|token number|booking kab|appointment kab|मेरा|मेरी|मेरा अपॉइंटमेंट|टोकन)/;
+const R_CANCEL = /(cancel|radd|cancle|nahi aa|nahi aaunga|nahi aaungi|रद्द|कैंसल|नहीं आ)/;
+const R_MOVE = /(reschedule|re schedule|change time|time change|samay badal|time badal|badalna|badal do|postpone|prepone|बदल|बदलना)/;
+const R_GREET = /^(hi+|hello+|hey+|namaste|namaskar|hlo|helo|book|booking|appointment|appoinment|book appointment|start)$/;
+
+/** Answers a typed question from live clinic data. Returns false when the question is not clear (the caller shows the menu). */
+export async function askReply(db: Db, clinicId: string, phone: string, name: string, text: string): Promise<boolean> {
+  const c = await cfgOf(db, clinicId); if (!c) return false;
+  const t = NORM(text); if (!t || t.length > 300 || R_GREET.test(t)) return false;
+  const { L, s, docs, branches } = await facts(db, clinicId); const en = await langFor(db, clinicId, phone, s);
+  const nowM = minuteOf(); const day = today(); const wk = WKD[DateTime.fromISO(day).weekday % 7];
+  const ji = en ? '' : ' ji';
+  const named = docs.filter((d: any) => String(d.name).toLowerCase().replace(/^dr\.?\s*/, '').split(/[\s.]+/).filter((w: string) => w.length > 2).some((w: string) => new RegExp('\\b' + w + '\\b').test(t)));
+  const appt = async () => db.one<any>(`SELECT a.id, a.day, a.minute, d.name AS dname FROM appointments a LEFT JOIN doctors d ON d.id = a.doctor_id WHERE a.clinic_id = $1 AND a.patient_id IN (SELECT id FROM patients WHERE clinic_id = $1 AND (phone = $2 OR phone = $3)) AND a.status = 'booked' AND a.day >= $4 ORDER BY a.day, a.minute LIMIT 1`, [clinicId, phone, phone10(phone), day]).catch(() => null);
+  const out: Msg[] = [];
+  // 1) cancel / move / my appointment
+  if (HAS(t, R_CANCEL) || HAS(t, R_MOVE) || HAS(t, R_MINE)) {
+    const a = await appt();
+    if (!a) { const m = await formMsg(db, clinicId, phone, name, en); out.push(textTo(phone, en ? 'You have no upcoming appointment with us.' : 'Aapka koi aane wala appointment nahi hai.')); if (m) out.push(m); await queueOutbox(db, clinicId, out); return true; }
+    const v = await apptView(db, clinicId, a.id); const tk = v ? ((v.a.dprefix || '') + v.token) : '';
+    const body = `📅 *${en ? 'Your appointment' : 'Aapka appointment'}*\n\n👩‍⚕️ ${a.dname || ''}\n📅 ${dayLong(String(a.day).slice(0, 10))}\n🕙 ${fmtMin(Number(a.minute))}${tk ? `\n🎫 Token: *${tk}*` : ''}`;
+    const btns: [string, string][] = HAS(t, R_CANCEL) ? [['ax:' + a.id, en ? 'Cancel it' : 'Cancel karein'], ['ac:' + a.id, en ? 'Reschedule' : 'Samay badlein']] : [['ac:' + a.id, en ? 'Reschedule' : 'Samay badlein'], ['ax:' + a.id, en ? 'Cancel' : 'Cancel karein']];
+    out.push(btnMsg(phone, body, btns)); await queueOutbox(db, clinicId, out); return true;
+  }
+  // 2) is the doctor in?
+  if (named.length || (HAS(t, R_DOC) && HAS(t, R_AVAIL))) {
+    const sitTo = (d: any) => (weekOf(L, d)[wk] || []).map((x: any) => [toMin(x[0]), toMin(x[1])]);
+    const line = (d: any) => { const f = d.gender === 'F'; const back = d.status_until ? DateTime.fromISO(new Date(d.status_until).toISOString()).setZone('Asia/Kolkata').toFormat('h:mm a') : '';
+      if (d.status === 'leave') return en ? 'is on leave today' : 'aaj chhutti par hain';
+      if (d.status === 'away') return en ? `has stepped out${back ? `, back by about ${back}` : ''}` : `abhi clinic se bahar ${f ? 'gayi' : 'gaye'} hain${back ? `, lagbhag ${back} tak wapas ${f ? 'aayengi' : 'aayenge'}` : ''}`;
+      if (d.status === 'late') return en ? `is running late${back ? `, expected by about ${back}` : ''}` : `aaj thoda der se ${f ? 'aayengi' : 'aayenge'}${back ? `, lagbhag ${back} tak` : ''}`;
+      const sh = sitTo(d); const nowIn = sh.find(([a, b]: number[]) => nowM >= a && nowM < b); const later = sh.find(([a]: number[]) => a > nowM);
+      if (nowIn) return en ? `is in the clinic now (till ${fmtMin(nowIn[1])})` : `abhi clinic mein hain (${fmtMin(nowIn[1])} tak)`;
+      if (later) return en ? `will be in from ${fmtMin(later[0])} today` : `aaj ${fmtMin(later[0])} se ${f ? 'baithengi' : 'baithenge'}`;
+      return en ? 'has no more OPD today' : 'ka aaj ka OPD khatam ho gaya hai'; };
+    const list = named.length ? named : docs;
+    const where = (d: any) => branches.length > 1 ? ` (${brTitle(branches.find((b: any) => b.id === docBranch(d, branches)) || {}, L)})` : '';
+    let body: string;
+    if (named.length === 1) { const d = named[0]; body = `👩‍⚕️ *${d.name}* ${line(d)}.`; }
+    else { const off = list.filter((d: any) => d.status && d.status !== 'in'); const rows = (off.length && !named.length ? off : list).slice(0, 8).map((d: any) => `• *${d.name}*${where(d)} ${line(d)}`);
+      body = (en ? '🩺 *Doctors today*\n\n' : '🩺 *Aaj ke doctors*\n\n') + rows.join('\n') + (off.length && !named.length && off.length < list.length ? (en ? '\n\nAll other doctors are in as per their OPD timings.' : '\n\nBaaki sabhi doctor apne OPD samay par clinic mein hain.') : ''); }
+    out.push(btnMsg(phone, body, named.length === 1 ? [['wf_bd:' + named[0].id, 'Book']] : [['wf_book', 'Book'], ['wf_docs', 'Doctors']])); await queueOutbox(db, clinicId, out); return true;
+  }
+  // 3) timings
+  if (HAS(t, R_TIME)) {
+    const rows = branches.map((b: any) => { const ds = docs.filter((d: any) => docBranch(d, branches) === b.id); let lo = 1e9, hi = 0; const days = new Set<string>();
+      for (const d of ds) for (const k of WKD) for (const x of (weekOf(L, d)[k] || [])) { lo = Math.min(lo, toMin(x[0])); hi = Math.max(hi, toMin(x[1])); days.add(k); }
+      const dl = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat'].every(k => days.has(k)) ? (days.has('sun') ? 'Every day' : 'Mon – Sat') : [...days].map(k => k[0].toUpperCase() + k.slice(1)).join(', ');
+      return hi ? `• *${brTitle(b, L)}* · ${dl}, ${fmtMin(lo)} – ${fmtMin(hi)}` : ''; }).filter(Boolean);
+    out.push(btnMsg(phone, (en ? '🕙 *Clinic timings*\n\n' : '🕙 *Clinic ka samay*\n\n') + (rows.join('\n') || (L.clinic.settings.timings || '')), [['wf_book', 'Book']])); await queueOutbox(db, clinicId, out); return true;
+  }
+  // 4) fees
+  if (HAS(t, R_FEE)) {
+    const by = new Map<string, number>(); for (const d of docs) { const k = svcOf(d); const f = feeOf(L, d); if (f && (!by.has(k) || f < by.get(k)!)) by.set(k, f); }
+    const rows = named.length ? named.map((d: any) => `• *${d.name}* · ₹${feeOf(L, d)}`) : [...by.entries()].map(([k, f]) => `• *${k}* · ${en ? 'from' : 'shuru'} ₹${f}`);
+    out.push(btnMsg(phone, (en ? '💳 *Consultation fees*\n\n' : '💳 *Consultation fees*\n\n') + rows.join('\n'), [['wf_book', 'Book'], ['wf_svc', 'Services']])); await queueOutbox(db, clinicId, out); return true;
+  }
+  // 5) address
+  if (HAS(t, R_WHERE)) {
+    for (const b of branches.slice(0, 3)) { const geo = (c as any).geoBr?.[b.name] || (c as any).geoBr?.[b.id] || (branches.length === 1 ? c.geo : null);
+      if (geo && geo.length === 2) out.push({ messaging_product: 'whatsapp', to: phone, type: 'location', location: { latitude: geo[0], longitude: geo[1], name: clip(placeOf(L, b), 60), address: clip(brAddr(b), 200) } } as any);
+      else out.push(textTo(phone, `📍 *${placeOf(L, b)}*\n${brAddr(b)}`)); }
+    await queueOutbox(db, clinicId, out); return true;
+  }
+  return false;
+}
+/** Unclear or medical text: a short, polite reply (never advice), at most once in 30 minutes. Staff can still answer from Chats. */
+export async function askAck(db: Db, clinicId: string, phone: string, name: string): Promise<boolean> {
+  const c = await cfgOf(db, clinicId); if (!c) return false;
+  const { s } = await facts(db, clinicId); const en = await langFor(db, clinicId, phone, s);
+  const seen = await db.one<any>(`SELECT 1 FROM outbox WHERE clinic_id = $1 AND to_phone = $2 AND created_at > now() - interval '30 minutes' AND payload::text LIKE '%wf_ack%' LIMIT 1`, [clinicId, phone]).catch(() => null);
+  if (seen) return false;
+  const body = en ? `Thank you for your message${first(name) ? ', ' + first(name) : ''}. 🙏\nOur team will reply to you here shortly. For any health concern, the doctor will guide you best in person.`
+    : `Aapke message ke liye dhanyavaad${first(name) ? ', ' + first(name) + ' ji' : ''}. 🙏\nHamari team aapko yahin jald reply karegi. Sehat se judi kisi bhi baat par doctor aapko milkar sahi salah denge.`;
+  await queueOutbox(db, clinicId, [btnMsg(phone, body, [['wf_book', en ? 'Book appointment' : 'Appointment'], ['wf_ack', en ? 'OK' : 'Theek hai']])]);
+  return true;
 }
