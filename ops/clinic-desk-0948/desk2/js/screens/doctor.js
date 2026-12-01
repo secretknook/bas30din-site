@@ -41,7 +41,7 @@ function mySets() { const all = L().sets || []; const d = doctor(); const t = [d
   const keys = SET_KEY.filter(([re]) => re.test(t)).map(([, k]) => k); if (!keys.length) return all;
   return all.filter(x => { const m = /^(skin|dental|child|general|eye|gynae|cardio|physio)\d+$/.exec(String(x.id || '')); return !m || keys.includes(m[1]); }); }
 /* ---------- speciality sections: dental tooth chart, eye refraction ---------- */
-const specOn = k => { const d = doctor(); const own = [d.spec, d.dept].filter(Boolean).join(' '); const t = own || (L().type || ''); // 1 Dec 2026: this doctor's own speciality decides, the clinic type only when the doctor has none const box = (L().boxes || {})['m_' + (k === 'dental' ? 'tooth' : 'eye')] !== false;
+const specOn = k => { const d = doctor(); const own = [d.spec, d.dept].filter(Boolean).join(' '); const t = own || (L().type || ''); /* 1 Dec 2026: this doctor's own speciality decides, the clinic type only when the doctor has none */ const box = (L().boxes || {})['m_' + (k === 'dental' ? 'tooth' : 'eye')] !== false;
   return box && (k === 'dental' ? /dental|dent|tooth/i.test(t) : /eye|ophth|optom/i.test(t)); };
 const TF = ['Caries', 'Filled', 'Missing', 'RCT done', 'Crown', 'Mobile', 'Broken', 'Impacted', 'Sensitive'];
 const TT = ['Filling', 'RCT', 'Crown', 'Extraction', 'Scaling', 'Implant', 'Bridge', 'Watch'];

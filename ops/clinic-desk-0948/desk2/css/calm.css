@@ -583,3 +583,5 @@ body.calm .chead .clogo img{padding:3px}
 body.phon .mscgrid{height:calc(100vh - 170px);min-height:0;border-radius:0}
 body.phon .mscgrid.open .msclist{display:none}body.phon .mscgrid:not(.open) .msthread{display:none}body.phon .msback{display:block}
 body.phon .mscgrid{grid-template-columns:minmax(0,1fr)!important}
+body.phon #modal.on{z-index:90!important}
+.msmenub button,.msmenub a{white-space:nowrap}

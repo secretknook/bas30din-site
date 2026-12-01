@@ -1,6 +1,6 @@
 index.html
 index.src.html
-dist/cd.b0d1532a2c.js
+dist/cd.fafaf574aa.js
 dist/cd.f9a8c70ad7.css
 js/app.js
 js/util.js
