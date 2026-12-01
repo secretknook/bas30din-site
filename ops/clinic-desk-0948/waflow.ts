@@ -150,7 +150,7 @@ async function firstData(db: Db, clinicId: string, phone: string, name: string, 
   const branches = pick ? allBr.filter((b: any) => b.id === docBranch(pick, allBr)) : svc && docs.length ? allBr.filter((b: any) => docs.some((d: any) => docBranch(d, allBr) === b.id)) : allBr;
   const bySvc = new Map<string, { n: string; p: number; who: string[] }>();
   for (const d of docs) { const k = svcOf(d); const e = bySvc.get(k) || { n: k, p: 0, who: [] }; const f = Number(d.fees?.new || 0); if (f && (!e.p || f < e.p)) e.p = f; e.who.push(d.name); bySvc.set(k, e); }
-  const tr = bySvc.size >= 2 || pick ? [...bySvc.values()] : (s.treatments || []).filter((t: any) => !t.off && !['Product', 'Investigation', 'Registration'].includes(t.type)).slice(0, 10);
+  const tr = bySvc.size >= 2 || pick || svc || new Set(allDocs.map(svcOf)).size >= 2 ? [...bySvc.values()] : (s.treatments || []).filter((t: any) => !t.off && !['Product', 'Investigation', 'Registration'].includes(t.type)).slice(0, 10);
   const services = [] as any[];
   for (const t of (tr.length ? tr : [{ n: 'Consultation', p: s.fee || 0 }]) as any[]) {
     const kind = /dent|tooth|teeth|root canal|scaling|braces/i.test(t.n) ? 'ic_dental.png' : /skin|hair|acne|laser|peel|facial|derma|prp|pigment|glow/i.test(t.n) ? 'ic_skin.png' : /child|baby|kid|vaccin|paed|pediat/i.test(t.n) ? 'ic_child.png' : 'ic_general.png';
