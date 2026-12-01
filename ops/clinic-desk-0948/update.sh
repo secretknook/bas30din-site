@@ -2,7 +2,7 @@
 # Clinic Desk 0.9.50 — branch cards show area + address, honest message when a branch has no doctor
 set -e
 D=/opt/clinicdesk/app
-B=https://raw.githubusercontent.com/secretknook/bas30din-site/REPLACE_SHA/ops/clinic-desk-0948
+B=https://raw.githubusercontent.com/secretknook/bas30din-site/0d5fe9d7bf7747e67f1103ad881c15dfdd8c7705/ops/clinic-desk-0948
 cp $D/src/domain/waflow.ts /root/waflow.ts.before-0950-$(date +%H%M%S)
 curl -fsSL "$B/waflow.ts" -o $D/src/domain/waflow.ts
 mkdir -p $D/fonts; for f in Inter-Regular.otf Inter-SemiBold.otf; do curl -fsSL "$B/fonts/$f" -o "$D/fonts/$f"; done; chmod 644 $D/fonts/*
