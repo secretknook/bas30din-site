@@ -169,7 +169,7 @@ export async function formMsg(db: Db, clinicId: string, phone: string, name: str
   const { docs, branches } = await facts(db, clinicId); const kinds = new Set(docs.map(svcOf)).size;
   const one = docId ? docs.find((d: any) => d.id === docId) : null;
   const line = one ? [one.speciality || one.dept, brTitle(branches.find((b: any) => b.id === docBranch(one, branches)) || {}, (await facts(db, clinicId)).L)].filter(Boolean).join(' · ') : [kinds > 1 ? `${kinds} ${en ? 'specialities' : 'specialities'}` : '', docs.length > 1 ? `${docs.length} doctors` : '', branches.length > 1 ? `${branches.length} ${en ? 'branches' : 'branches'}` : ''].filter(Boolean).join(' · ');
-  const img = media(c, 'book') || ((c.media || {}).base ? c.media.base + 'fb_b1_welcome.jpg' : '');
+  const img = media(c, 'book') || ((c.media || {}).base ? c.media.base + 'fb_b4_private.jpg' : '');
   return { messaging_product: 'whatsapp', to: phone, type: 'interactive', interactive: { type: 'flow', ...(img ? { header: { type: 'image', image: { link: img } } } : {}), body: { text: one ? (en ? `📅 *Book with ${one.name}*\n${line}` : `📅 *${one.name} ke saath appointment*\n${line}`) : T.bookBody(en, line) }, footer: { text: T.bookFoot(en) },
     action: { name: 'flow', parameters: { flow_message_version: '3', flow_id: c.id, flow_cta: T.bookCta(en), ...(c.mode === 'draft' ? { mode: 'draft' } : {}), flow_token: token(clinicId, phone, one ? one.id : ''), flow_action: 'navigate', flow_action_payload: { screen: 'SERVICE', data } } } } } as any;
 }
@@ -209,9 +209,12 @@ export async function frontDesk(db: Db, clinicId: string, phone: string, name: s
       let next = '';
       for (let k = 0; k < 14 && !next; k++) { const day = DateTime.fromISO(today()).plus({ days: k }).toISODate()!; const f = await freeSlots(db, L, d, day); if (f.length) next = `${dayLabel(day)}, ${fmtMin(f[0])}`; }
       const yrs = d.info?.exp || (String(d.profile || '').match(/(\d+)\+?\s*(?:years|yrs)/i) || [])[1];
-      const what = String(d.profile || '').replace(/^\s*\d+\+?\s*(?:years|yrs)\.?\s*/i, '').split(/\.\s/)[0].replace(/\.$/, '');
+      const parts = String(d.profile || '').replace(/^\s*\d+\+?\s*(?:years|yrs)\.?\s*/i, '').split(/\.\s*/).map(x => x.trim()).filter(Boolean);
+      const langs = parts.find(x => /^(hindi|english|marathi|punjabi|urdu|bengali|gujarati|tamil|telugu|malayalam|kannada)\b/i.test(x)) || d.info?.lang || '';
+      const items = (parts.find(x => x !== langs) || '').split(/,\s*|\s+and\s+/).filter(Boolean); let what = '';
+      for (const it of items) { const nx = what ? what + ', ' + it : it; if (nx.length > 34) break; what = nx; }
       const fee = feeOf(L, d); const br = brs.find((b: any) => b.id === docBranch(d, brs));
-      const body = [`*${d.name}*`, [d.speciality || d.dept, yrs ? `${yrs}+ yrs` : ''].filter(Boolean).join(' · '), clip(what, 46), br && brs.length > 1 ? `📍 ${brTitle(br, L)}` : '', next ? `${en ? 'Next' : 'Agla samay'}: ${next}${fee ? ' · ₹' + fee : ''}` : ''].filter(Boolean).join('\n');
+      const body = [`*${d.name}*`, [d.speciality || d.dept, yrs ? `${yrs}+ years` : ''].filter(Boolean).join(' · '), what, langs, br && brs.length > 1 ? `📍 ${brTitle(br, L)}` : '', next ? `*Next: ${next}${fee ? ' · ₹' + fee : ''}*` : ''].filter(Boolean).join('\n');
       const nm = String(d.name).replace(/^Dr\.?\s*/i, '').split(' ')[0];
       cards.push({ card_index: cards.length, type: 'button', header: { type: 'image', image: { link: mediaMap(c, 'photo_doc', d.name) } }, body: { text: clip(body, 160) },
         action: { buttons: [{ type: 'quick_reply', quick_reply: { id: 'wf_bd:' + d.id, title: clip(`Book Dr. ${nm}`, 20) } }] } });
