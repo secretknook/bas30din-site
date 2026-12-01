@@ -4,7 +4,7 @@ export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;'
 // 0.9.28: paise show only when there are any (₹17.50), whole rupees stay ₹1,200
 export const rs = n => { const v = Math.round((Number(n) || 0) * 100) / 100; return '₹' + v.toLocaleString('en-IN', Number.isInteger(v) ? {} : { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
 export const digits = s => String(s ?? '').replace(/\D/g, '');
-export const fmtPhone = p => { if (String(p || '').includes('•')) return String(p); const d = digits(p).slice(-10); return d.length === 10 ? d.slice(0, 5) + ' ' + d.slice(5) : d; };
+export const fmtPhone = p => { if (String(p || '').includes('•')) return String(p).split('#')[0]; const d = digits(p).slice(-10); return d.length === 10 ? d.slice(0, 5) + ' ' + d.slice(5) : d; };
 export const initials = n => String(n || '?').replace(/^Dr\.?\s*/i, '').split(/\s+/).filter(Boolean).map(w => w[0]).slice(0, 2).join('').toUpperCase();
 export const SEX = { M: 'Male', F: 'Female', O: 'Other' };
 /** Minute of the day (0–1439) → "2:41 PM". */
