@@ -4,7 +4,7 @@
 # doctors filtered by service and branch, HQ "Add person · Doctor" creates a real doctor, Dr. Neha's photo.
 set -e
 D=/opt/clinicdesk/app
-B=https://raw.githubusercontent.com/secretknook/bas30din-site/a17daa8930a506f94e2e197e09dfa0d921e73948/ops/clinic-desk-0948
+B=https://raw.githubusercontent.com/secretknook/bas30din-site/REPLACE_SHA/ops/clinic-desk-0948
 T=$(date +%H%M%S)
 cp $D/src/domain/waflow.ts /root/waflow.ts.before-0952-$T; cp $D/src/domain/users.ts /root/users.ts.before-0952-$T
 curl -fsSL "$B/waflow.ts" -o $D/src/domain/waflow.ts
@@ -17,6 +17,7 @@ cp $D/src/domain/msgs.ts /root/msgs.ts.before-0953-$T
 curl -fsSL "$B/041_chat_hidden.sql" -o $D/src/db/migrations/041_chat_hidden.sql
 curl -fsSL "$B/patch_0953.py" -o /tmp/patch_0953.py && python3 /tmp/patch_0953.py $D
 curl -fsSL "$B/patch_0954.py" -o /tmp/patch_0954.py && python3 /tmp/patch_0954.py $D
+curl -fsSL "$B/patch_0955.py" -o /tmp/patch_0955.py && python3 /tmp/patch_0955.py $D
 for f in $(curl -fsSL "$B/desk/files.txt"); do curl -fsSL "$B/desk/$f" -o "/tmp/desk_$f"; done
 cp $D/web/desktop/index.html /root/desk-index.before-0952-$T 2>/dev/null || true
 for f in $(curl -fsSL "$B/desk/files.txt"); do case "$f" in index.html) cp /tmp/desk_$f $D/web/desktop/index.html;; index.src.html) cp /tmp/desk_$f $D/web/desktop/index.src.html;; homes37.js) cp /tmp/desk_$f $D/web/desktop/js/screens/homes37.js;; app.js) cp /tmp/desk_$f $D/web/desktop/js/app.js;; util.js) cp /tmp/desk_$f $D/web/desktop/js/util.js;; msgs.js) cp /tmp/desk_$f $D/web/desktop/js/screens/msgs.js;; *) cp /tmp/desk_$f $D/web/desktop/dist/$f;; esac; done
@@ -37,4 +38,4 @@ PY
 chown -R clinicdesk:clinicdesk $D/src $D/fonts 2>/dev/null || true
 systemctl restart clinicdesk.service; sleep 20
 curl -s localhost:8090/wa-flow-pub | head -1 | grep -q 'BEGIN PUBLIC KEY' && echo "3/3 Clinic Desk restarted, front desk live" || echo "3/3 WARNING: check journalctl -u clinicdesk -n 50"
-echo UPDATE-0954-DONE
+echo UPDATE-0955-DONE
