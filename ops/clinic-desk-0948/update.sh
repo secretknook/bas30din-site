@@ -3,7 +3,7 @@
 # doctors filtered by service and branch, HQ "Add person · Doctor" creates a real doctor, Dr. Neha's photo.
 set -e
 D=/opt/clinicdesk/app
-B=https://raw.githubusercontent.com/secretknook/bas30din-site/d15a47829d903f4073a9faf4001532e7434b743c/ops/clinic-desk-0948
+B=https://raw.githubusercontent.com/secretknook/bas30din-site/6faac2b2e87bb10eaf6ea447f5870c23c011e265/ops/clinic-desk-0948
 T=$(date +%H%M%S)
 cp $D/src/domain/waflow.ts /root/waflow.ts.before-0950-$T; cp $D/src/domain/users.ts /root/users.ts.before-0950-$T
 curl -fsSL "$B/waflow.ts" -o $D/src/domain/waflow.ts
@@ -13,8 +13,12 @@ echo "1/3 files updated"
 python3 - <<'PY'
 import json; p='/etc/clinicdesk-flow.json'; c=json.load(open(p)); x=c.get('1394251400445717')
 if x:
-  m=x.setdefault('media',{}); m.setdefault('avatar',{})['Dr. Neha Verma']='doc_avatar.png'; m.setdefault('photo_doc',{})['Dr. Neha Verma']='doc1.jpg'
-  json.dump(c,open(p,'w'),indent=1); print('2/3 doctor photo set')
+  m=x.setdefault('media',{}); IB='https://raw.githubusercontent.com/secretknook/bas30din-site/6faac2b2e87bb10eaf6ea447f5870c23c011e265/ops/clinic-server/img/okaybridge/'
+  av=m.setdefault('avatar',{}); ph=m.setdefault('photo_doc',{})
+  av['Dr. Neha Verma']='doc_avatar.png'; ph['Dr. Neha Verma']='doc1.jpg'
+  for n,k in [('Dr. Rohan Kulkarni','kulkarni'),('Dr. Arjun Mehta','arjun'),('Dr. Priya Nair','priya')]: av[n]=IB+'av_'+k+'.png'; ph[n]=IB+'card_'+k+'.jpg'
+  av.pop('*',None); ph.pop('*',None)
+  json.dump(c,open(p,'w'),indent=1); print('2/3 doctor photos set')
 else: print('2/3 WARNING: number not in flow config')
 PY
 chown -R clinicdesk:clinicdesk $D/src $D/fonts 2>/dev/null || true
