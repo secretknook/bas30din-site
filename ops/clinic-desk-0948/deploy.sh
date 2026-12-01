@@ -2,7 +2,7 @@
 # Clinic Desk 0.9.48 — WhatsApp front desk v2 (welcome card, live booking form, confirmed card + PDF, new message wording)
 set -e
 D=/opt/clinicdesk/app
-B=https://raw.githubusercontent.com/secretknook/bas30din-site/b2c23820abfbb29647de54cfa2db7e5806b7e077/ops/clinic-desk-0948
+B=https://raw.githubusercontent.com/secretknook/bas30din-site/ba1567249e876a7604cbf8c40b1b9655946caee4/ops/clinic-desk-0948
 W=/tmp/cd0948; rm -rf $W; mkdir -p $W; cd $W
 for f in waflow.ts patch_0948.py patch_0948_texts.py flow.json; do curl -fsSL "$B/$f" -o "$f"; done
 echo "1/6 files downloaded"
