@@ -92,6 +92,12 @@ async function freeSlots(db: Db, L: any, d: any, day: string, step = 15) {
   }
   return out;
 }
+const SVC_CARD: Record<string, { img: string; line: string; items: string; btn: string }> = {
+  'General check-up': { img: 'svc1.jpg', line: 'Everyday care for the whole family', items: 'Check-ups · Fever · BP · Sugar', btn: 'Book check-up' },
+  'Dental care': { img: 'svc2.jpg', line: 'Healthy teeth and gums', items: 'Tooth pain · Cleaning · Fillings', btn: 'Book dental' },
+  'Skin & Hair': { img: 'svc3.jpg', line: 'Skin and hair, treated with care', items: 'Acne · Pigmentation · Hair loss', btn: 'Book skin & hair' },
+  'Child care': { img: 'svc4.jpg', line: 'Care for babies and kids', items: 'Vaccines · Fever · Growth checks', btn: 'Book child care' },
+};
 const SVC_OF: [RegExp, string][] = [[/dent|oral|endodont|orthodont/i, 'Dental care'], [/derma|skin|hair|cosmet|trich/i, 'Skin & Hair'], [/paed|pediat|child|neonat/i, 'Child care'], [/gyn|obst|women/i, 'Women\'s health'], [/ortho(?!dont)|bone|joint/i, 'Bones & Joints'], [/ent\b|ear|nose|throat/i, 'Ear, Nose & Throat'], [/eye|ophthal/i, 'Eye care'], [/cardio|heart/i, 'Heart care'], [/physio/i, 'Physiotherapy'], [/general|physician|family|medicine|gp\b|mbbs/i, 'General check-up']];
 /** The service a doctor offers on the form (from their speciality). */
 const svcOf = (d: any) => { const sp = String(d?.speciality || d?.dept || '').trim(); const hit = SVC_OF.find(([r]) => r.test(sp)); return hit ? hit[1] : (sp ? clip(sp, 30) : 'Consultation'); };
@@ -138,10 +144,10 @@ const btnMsg = (to: string, body: string, btns: [string, string][], header?: str
 });
 
 /** Data the form's first screen needs (services, branches, dates). */
-async function firstData(db: Db, clinicId: string, phone: string, name: string, c: FCfg, docId = '') {
+async function firstData(db: Db, clinicId: string, phone: string, name: string, c: FCfg, docId = '', svc = '') {
   const { L, s, B, branches: allBr } = await facts(db, clinicId);
-  const { docs: allDocs } = await facts(db, clinicId); const pick = docId ? allDocs.find((d: any) => d.id === docId) : null; const docs = pick ? [pick] : allDocs;
-  const branches = pick ? allBr.filter((b: any) => b.id === docBranch(pick, allBr)) : allBr;
+  const { docs: allDocs } = await facts(db, clinicId); const pick = docId ? allDocs.find((d: any) => d.id === docId) : null; const docs = pick ? [pick] : svc ? allDocs.filter((d: any) => svcOf(d) === svc) : allDocs;
+  const branches = pick ? allBr.filter((b: any) => b.id === docBranch(pick, allBr)) : svc && docs.length ? allBr.filter((b: any) => docs.some((d: any) => docBranch(d, allBr) === b.id)) : allBr;
   const bySvc = new Map<string, { n: string; p: number; who: string[] }>();
   for (const d of docs) { const k = svcOf(d); const e = bySvc.get(k) || { n: k, p: 0, who: [] }; const f = Number(d.fees?.new || 0); if (f && (!e.p || f < e.p)) e.p = f; e.who.push(d.name); bySvc.set(k, e); }
   const tr = bySvc.size >= 2 || pick ? [...bySvc.values()] : (s.treatments || []).filter((t: any) => !t.off && !['Product', 'Investigation', 'Registration'].includes(t.type)).slice(0, 10);
@@ -158,20 +164,20 @@ async function firstData(db: Db, clinicId: string, phone: string, name: string, 
   return { services, branches: brs, bsel: brs[0].id, area: brTitle(branches[0] || {}, L), mindate: t, maxdate: max, offdays: off, pname: clip(name || '', 40) };
 }
 const sign = (s: string) => createHmac('sha256', SECRET()).update(s).digest('base64url').slice(0, 16);
-const token = (clinicId: string, phone: string, d = '') => { const body = Buffer.from(JSON.stringify({ c: clinicId, p: phone, t: Date.now(), ...(d ? { d } : {}) })).toString('base64url'); return body + '.' + sign(body); };
-function untoken(tok: string): { c: string; p: string; d?: string } | null {
+const token = (clinicId: string, phone: string, d = '', sv = '') => { const body = Buffer.from(JSON.stringify({ c: clinicId, p: phone, t: Date.now(), ...(d ? { d } : {}), ...(sv ? { s: sv } : {}) })).toString('base64url'); return body + '.' + sign(body); };
+function untoken(tok: string): { c: string; p: string; d?: string; s?: string } | null {
   const [body, sig] = String(tok || '').split('.'); if (!body || sig !== sign(body)) return null;
-  try { const j = JSON.parse(Buffer.from(body, 'base64url').toString()); return { c: j.c, p: j.p, d: j.d || '' }; } catch { return null; }
+  try { const j = JSON.parse(Buffer.from(body, 'base64url').toString()); return { c: j.c, p: j.p, d: j.d || '', s: j.s || '' }; } catch { return null; }
 }
-export async function formMsg(db: Db, clinicId: string, phone: string, name: string, en: boolean, docId = ''): Promise<Msg | null> {
+export async function formMsg(db: Db, clinicId: string, phone: string, name: string, en: boolean, docId = '', svc = ''): Promise<Msg | null> {
   const c = await cfgOf(db, clinicId); if (!c) return null;
-  const data = await firstData(db, clinicId, phone, name, c, docId);
+  const data = await firstData(db, clinicId, phone, name, c, docId, svc);
   const { docs, branches } = await facts(db, clinicId); const kinds = new Set(docs.map(svcOf)).size;
   const one = docId ? docs.find((d: any) => d.id === docId) : null;
   const line = one ? String(one.speciality || one.dept || '') : [kinds > 1 ? `${kinds} ${en ? 'specialities' : 'specialities'}` : '', docs.length > 1 ? `${docs.length} doctors` : '', branches.length > 1 ? `${branches.length} ${en ? 'branches' : 'branches'}` : ''].filter(Boolean).join(' · ');
   const img = media(c, 'book') || ((c.media || {}).base ? c.media.base + 'fb_b4_private.jpg' : '');
-  return { messaging_product: 'whatsapp', to: phone, type: 'interactive', interactive: { type: 'flow', ...(img ? { header: { type: 'image', image: { link: img } } } : {}), body: { text: one ? (en ? `📅 *Book with ${one.name}*\n${line}` : `📅 *${one.name} ke saath appointment*\n${line}`) : T.bookBody(en, line) }, footer: { text: T.bookFoot(en) },
-    action: { name: 'flow', parameters: { flow_message_version: '3', flow_id: c.id, flow_cta: T.bookCta(en), ...(c.mode === 'draft' ? { mode: 'draft' } : {}), flow_token: token(clinicId, phone, one ? one.id : ''), flow_action: 'navigate', flow_action_payload: { screen: 'SERVICE', data } } } } } as any;
+  return { messaging_product: 'whatsapp', to: phone, type: 'interactive', interactive: { type: 'flow', ...(img ? { header: { type: 'image', image: { link: img } } } : {}), body: { text: svc && !one ? `📅 *${svc}*\n${en ? 'Choose your branch, doctor and time.' : 'Branch, doctor aur samay chuniye.'}` : one ? (en ? `📅 *Book with ${one.name}*\n${line}` : `📅 *${one.name} ke saath appointment*\n${line}`) : T.bookBody(en, line) }, footer: { text: T.bookFoot(en) },
+    action: { name: 'flow', parameters: { flow_message_version: '3', flow_id: c.id, flow_cta: T.bookCta(en), ...(c.mode === 'draft' ? { mode: 'draft' } : {}), flow_token: token(clinicId, phone, one ? one.id : '', svc), flow_action: 'navigate', flow_action_payload: { screen: 'SERVICE', data } } } } } as any;
 }
 
 /** "Hi" → the welcome card. Returns false when this clinic's number is not switched to the new front desk. */
@@ -186,19 +192,18 @@ export async function welcome(db: Db, clinicId: string, phone: string, name: str
 export async function frontDesk(db: Db, clinicId: string, phone: string, name: string, btn: string): Promise<boolean> {
   const c = await cfgOf(db, clinicId); if (!c) return false;
   const { L, s, docs, branches } = await facts(db, clinicId); const en = await langFor(db, clinicId, phone, s);
+  if (btn.startsWith('wf_bs:')) { const m = await formMsg(db, clinicId, phone, name, en, '', btn.slice(6)); if (m) await queueOutbox(db, clinicId, [m]); return true; }
   if (btn === 'wf_book' || btn.startsWith('wf_bk:') || btn.startsWith('wf_bd:')) { const m = await formMsg(db, clinicId, phone, name, en, btn.startsWith('wf_bd:') ? btn.slice(6) : ''); if (m) await queueOutbox(db, clinicId, [m]); return true; }
   if (btn === 'wf_svc') {
-    const tr = (s.treatments || []).filter((t: any) => !t.off && !['Product', 'Investigation', 'Registration'].includes(t.type)).slice(0, 10);
-    const withPic = tr.filter((t: any) => mediaMap(c, 'photo', t.n));
-    if (withPic.length >= 2) {
-      const cards = withPic.map((t: any, i: number) => ({ card_index: i, type: 'button', header: { type: 'image', image: { link: mediaMap(c, 'photo', t.n) } },
-        body: { text: clip(`*${t.n}*\n${mediaMap(c, 'about', t.n) ? mediaMap(c, 'about', t.n) + '\n' : ''}${t.p ? `*From ₹${t.p}*` : ''}`, 160) },
-        action: { buttons: [{ type: 'quick_reply', quick_reply: { id: 'wf_bk:' + i, title: T.bookThis(en) } }] } }));
-      await queueOutbox(db, clinicId, [{ messaging_product: 'whatsapp', to: phone, type: 'interactive', interactive: { type: 'carousel', body: { text: T.svcIntro(en) }, action: { cards } } } as any]);
-    } else {
-      const lines = tr.map((t: any) => `• *${t.n}*${t.p ? ` · From ₹${t.p}` : ''}`).join('\n');
-      await queueOutbox(db, clinicId, [btnMsg(phone, `${T.svcIntro(en).split('\n')[0]}\n\n${lines || (en ? 'Please ask us about our services.' : 'Services ke baare mein humse poochiye.')}`, [['wf_book', en ? 'Book appointment' : 'Appointment book']])]);
-    }
+    const by = new Map<string, number>();
+    for (const d of docs) { const k = svcOf(d); const f = feeOf(L, d); if (!by.has(k) || (f && f < (by.get(k) || 1e9))) by.set(k, f || by.get(k) || 0); }
+    const base = (c.media || {}).base || '';
+    const cards = [...by.entries()].filter(([k]) => SVC_CARD[k] || mediaMap(c, 'photo', k)).slice(0, 10).map(([k, f], i) => { const sc = SVC_CARD[k] || { img: '', line: mediaMap(c, 'about', k), items: '', btn: 'Book' };
+      return { card_index: i, type: 'button', header: { type: 'image', image: { link: mediaMap(c, 'photo', k) || base + sc.img } },
+        body: { text: clip([`*${k}*`, sc.line, sc.items, f ? `*From ₹${f}*` : ''].filter(Boolean).join('\n'), 160) },
+        action: { buttons: [{ type: 'quick_reply', quick_reply: { id: 'wf_bs:' + k, title: clip(sc.btn, 20) } }] } }; });
+    if (cards.length >= 2) await queueOutbox(db, clinicId, [{ messaging_product: 'whatsapp', to: phone, type: 'interactive', interactive: { type: 'carousel', body: { text: en ? '🩺 *Services and fees*\nSwipe to see what we offer 👉' : '🩺 *Services aur fees*\nSwipe karke dekhiye 👉' }, action: { cards } } } as any]);
+    else { const m = await formMsg(db, clinicId, phone, name, en); if (m) await queueOutbox(db, clinicId, [m]); }
     return true;
   }
   if (btn === 'wf_docs') {
