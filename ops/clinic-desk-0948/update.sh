@@ -4,12 +4,16 @@
 # doctors filtered by service and branch, HQ "Add person · Doctor" creates a real doctor, Dr. Neha's photo.
 set -e
 D=/opt/clinicdesk/app
-B=https://raw.githubusercontent.com/secretknook/bas30din-site/6b31a1abe568bbc758253de77e73681faaac94a8/ops/clinic-desk-0948
+B=https://raw.githubusercontent.com/secretknook/bas30din-site/REPLACE_SHA/ops/clinic-desk-0948
 T=$(date +%H%M%S)
-cp $D/src/domain/waflow.ts /root/waflow.ts.before-0951-$T; cp $D/src/domain/users.ts /root/users.ts.before-0951-$T
+cp $D/src/domain/waflow.ts /root/waflow.ts.before-0952-$T; cp $D/src/domain/users.ts /root/users.ts.before-0952-$T
 curl -fsSL "$B/waflow.ts" -o $D/src/domain/waflow.ts
 mkdir -p $D/fonts; for f in Inter-Regular.otf Inter-SemiBold.otf; do curl -fsSL "$B/fonts/$f" -o "$D/fonts/$f"; done; chmod 644 $D/fonts/*
 curl -fsSL "$B/patch_0950.py" -o /tmp/patch_0950.py && python3 /tmp/patch_0950.py $D
+for f in $(curl -fsSL "$B/desk/files.txt"); do curl -fsSL "$B/desk/$f" -o "/tmp/desk_$f"; done
+cp $D/web/desktop/index.html /root/desk-index.before-0952-$T 2>/dev/null || true
+for f in $(curl -fsSL "$B/desk/files.txt"); do case "$f" in index.html) cp /tmp/desk_$f $D/web/desktop/index.html;; homes37.js) cp /tmp/desk_$f $D/web/desktop/js/screens/homes37.js;; app.js) cp /tmp/desk_$f $D/web/desktop/js/app.js;; *) cp /tmp/desk_$f $D/web/desktop/dist/$f;; esac; done
+chown -R clinicdesk:clinicdesk $D/web 2>/dev/null || true
 echo "1/3 files updated"
 python3 - <<'PY'
 import json; p='/etc/clinicdesk-flow.json'; c=json.load(open(p)); x=c.get('1394251400445717')
@@ -26,4 +30,4 @@ PY
 chown -R clinicdesk:clinicdesk $D/src $D/fonts 2>/dev/null || true
 systemctl restart clinicdesk.service; sleep 20
 curl -s localhost:8090/wa-flow-pub | head -1 | grep -q 'BEGIN PUBLIC KEY' && echo "3/3 Clinic Desk restarted, front desk live" || echo "3/3 WARNING: check journalctl -u clinicdesk -n 50"
-echo UPDATE-0951-DONE
+echo UPDATE-0952-DONE

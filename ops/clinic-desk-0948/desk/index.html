@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Log in · OkayBridge</title>
+<!-- BUILT from index.src.html by scripts/bundle-desk.mjs — edit index.src.html. Computer app. Source: web/desktop/js (no build step: the browser loads these files directly).
+     Design: docs/03-design/desktop/design-v2.md · API: docs/04-engineering/api.md -->
+<link rel="icon" type="image/svg+xml" href="/desk/img/okaybridge.svg">
+<link rel="stylesheet" href="/desk/dist/cd.e2eefd33be.css">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@700&family=DM+Sans:wght@400;500;600&display=swap"><!-- OkayBridge login fonts; offline it falls back -->
+</head>
+<body class="signin">
+<div class="app">
+  <aside class="side">
+    <div class="brand" id="brand"></div>
+    <nav class="nav" id="nav"></nav>
+    <div class="me"><div class="av" id="meav"></div><div><b id="mename"></b><div class="sm" id="merole"></div></div><button class="out" title="Set my PIN" onclick="A.modal('setpin')">⚿</button><button class="out" style="margin-left:0" title="Sign out" onclick="A.logout()">⏻</button></div>
+  </aside>
+  <main class="main">
+    <header class="chead" id="chead"></header>
+    <header class="top">
+      <div><h1 id="title"></h1></div><div class="sub" id="subtitle"></div>
+      <div class="sp"></div>
+      <div class="net" id="net"></div>
+      <div class="pills" id="pills"></div>
+    </header>
+    <section class="body" id="body"></section>
+  </main>
+</div>
+<div id="modal" onclick="if(event.target===this)A.modal(null)"></div>
+<noscript>Clinic Desk needs JavaScript turned on.</noscript>
+<script type="module" src="/desk/dist/cd.30979b2e90.js"></script>
+</body>
+</html>
