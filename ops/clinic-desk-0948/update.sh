@@ -4,7 +4,7 @@
 # doctors filtered by service and branch, HQ "Add person · Doctor" creates a real doctor, Dr. Neha's photo.
 set -e
 D=/opt/clinicdesk/app
-B=https://raw.githubusercontent.com/secretknook/bas30din-site/3f58a775792788366a476f0a8baaa06033d4a49c/ops/clinic-desk-0948
+B=https://raw.githubusercontent.com/secretknook/bas30din-site/REPLACE_SHA/ops/clinic-desk-0948
 T=$(date +%H%M%S)
 cp $D/src/domain/waflow.ts /root/waflow.ts.before-0952-$T; cp $D/src/domain/users.ts /root/users.ts.before-0952-$T
 curl -fsSL "$B/waflow.ts" -o $D/src/domain/waflow.ts
@@ -40,4 +40,4 @@ PY
 chown -R clinicdesk:clinicdesk $D/src $D/fonts 2>/dev/null || true
 systemctl restart clinicdesk.service; sleep 20
 curl -s localhost:8090/wa-flow-pub | head -1 | grep -q 'BEGIN PUBLIC KEY' && echo "3/3 Clinic Desk restarted, front desk live" || echo "3/3 WARNING: check journalctl -u clinicdesk -n 50"
-echo UPDATE-0957-DONE
+echo UPDATE-0958-DONE

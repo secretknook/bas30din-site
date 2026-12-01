@@ -439,6 +439,7 @@ const R_WHERE = /(address|location|locate|kaha|kahan|kidhar|where|direction|map|
 const R_MINE = /(my appointment|my booking|mera appointment|meri appointment|meri booking|mera token|my token|token number|booking kab|appointment kab|मेरा|मेरी|मेरा अपॉइंटमेंट|टोकन)/;
 const R_CANCEL = /(cancel|radd|cancle|nahi aa|nahi aaunga|nahi aaungi|रद्द|कैंसल|नहीं आ)/;
 const R_MOVE = /(reschedule|re schedule|change time|time change|samay badal|time badal|badalna|badal do|postpone|prepone|बदल|बदलना)/;
+const R_BOOK = /(book|booking|appointment|appoinment|apointment|slot|बुक|बुकिंग|अपॉइंटमेंट|अपोइंटमेंट|दिखाना|dikhana|dikhwana|milna hai|consult)/;
 const R_GREET = /^(hi+|hello+|hey+|namaste|namaskar|hlo|helo|book|booking|appointment|appoinment|book appointment|start)$/;
 
 /** Answers a typed question from live clinic data. Returns false when the question is not clear (the caller shows the menu). */
@@ -452,7 +453,7 @@ export async function askReply(db: Db, clinicId: string, phone: string, name: st
   const appt = async () => db.one<any>(`SELECT a.id, a.day, a.minute, d.name AS dname FROM appointments a LEFT JOIN doctors d ON d.id = a.doctor_id WHERE a.clinic_id = $1 AND a.patient_id IN (SELECT id FROM patients WHERE clinic_id = $1 AND (phone = $2 OR phone = $3)) AND a.status = 'booked' AND a.day >= $4 ORDER BY a.day, a.minute LIMIT 1`, [clinicId, phone, phone10(phone), day]).catch(() => null);
   const out: Msg[] = [];
   // 1) cancel / move / my appointment
-  if (HAS(t, R_CANCEL) || HAS(t, R_MOVE) || HAS(t, R_MINE)) {
+  if (HAS(t, R_CANCEL) || HAS(t, R_MOVE) || (HAS(t, R_MINE) && !/(doosra|dusra|doosri|dusri|ek aur|naya|nayi|another|new|aur ek|दूसरा|दूसरी|नया|नई|एक और)/.test(t))) {
     const a = await appt();
     if (!a) { const m = await formMsg(db, clinicId, phone, name, en); out.push(textTo(phone, en ? 'You have no upcoming appointment with us.' : 'Aapka koi aane wala appointment nahi hai.')); if (m) out.push(m); await queueOutbox(db, clinicId, out); return true; }
     const v = await apptView(db, clinicId, a.id); const tk = v ? ((v.a.dprefix || '') + v.token) : '';
@@ -460,6 +461,9 @@ export async function askReply(db: Db, clinicId: string, phone: string, name: st
     const btns: [string, string][] = HAS(t, R_CANCEL) ? [['ax:' + a.id, en ? 'Cancel it' : 'Cancel karein'], ['ac:' + a.id, en ? 'Reschedule' : 'Samay badlein']] : [['ac:' + a.id, en ? 'Reschedule' : 'Samay badlein'], ['ax:' + a.id, en ? 'Cancel' : 'Cancel karein']];
     out.push(btnMsg(phone, body, btns)); await queueOutbox(db, clinicId, out); return true;
   }
+  // 1b) wants to book (also "doosra / ek aur / naya appointment")
+  if (HAS(t, R_BOOK) && !HAS(t, R_TIME) && !HAS(t, R_FEE) && !HAS(t, R_WHERE)) {
+    const m = await formMsg(db, clinicId, phone, name, en, named.length === 1 ? named[0].id : ''); if (m) { out.push(m); await queueOutbox(db, clinicId, out); return true; } }
   // 2) is the doctor in?
   if (named.length || (HAS(t, R_DOC) && HAS(t, R_AVAIL))) {
     const sitTo = (d: any) => (weekOf(L, d)[wk] || []).map((x: any) => [toMin(x[0]), toMin(x[1])]);
@@ -514,10 +518,10 @@ export async function askReply(db: Db, clinicId: string, phone: string, name: st
 export async function askAck(db: Db, clinicId: string, phone: string, name: string): Promise<boolean> {
   const c = await cfgOf(db, clinicId); if (!c) return false;
   const { s } = await facts(db, clinicId); const en = await langFor(db, clinicId, phone, s);
-  const seen = await db.one<any>(`SELECT 1 FROM outbox WHERE clinic_id = $1 AND to_phone = $2 AND created_at > now() - interval '30 minutes' AND payload::text LIKE '%wf_ack%' LIMIT 1`, [clinicId, phone]).catch(() => null);
+  const seen = await db.one<any>(`SELECT 1 FROM outbox WHERE clinic_id = $1 AND to_phone = $2 AND created_at > now() - interval '30 minutes' AND payload::text LIKE '%samajh nahi paaya%' OR clinic_id = $1 AND to_phone = $2 AND created_at > now() - interval '30 minutes' AND payload::text LIKE '%could not understand%' LIMIT 1`, [clinicId, phone]).catch(() => null);
   if (seen) return false;
-  const body = en ? `Thank you for your message${first(name) ? ', ' + first(name) : ''}. 🙏\nOur team will reply to you here shortly. For any health concern, the doctor will guide you best in person.`
-    : `Aapke message ke liye dhanyavaad${first(name) ? ', ' + first(name) + ' ji' : ''}. 🙏\nHamari team aapko yahin jald reply karegi. Sehat se judi kisi bhi baat par doctor aapko milkar sahi salah denge.`;
-  await queueOutbox(db, clinicId, [btnMsg(phone, body, [['wf_book', en ? 'Book appointment' : 'Appointment'], ['wf_ack', en ? 'OK' : 'Theek hai']])]);
+  const body = en ? `Sorry${first(name) ? ' ' + first(name) : ''}, I could not understand that. 🙏\nYou can choose from below, or our team will reply to you here shortly.`
+    : `Maaf kijiye${first(name) ? ' ' + first(name) + ' ji' : ''}, main yeh samajh nahi paaya. 🙏\nAap neeche se chun sakte hain, ya hamari team aapko yahin jald reply karegi.`;
+  await queueOutbox(db, clinicId, [btnMsg(phone, body, [['wf_book', 'Appointment'], ['wf_docs', 'Doctors'], ['wf_svc', 'Services']])]);
   return true;
 }
