@@ -1,0 +1,370 @@
+/**
+ * 1 Dec 2026 · WhatsApp front desk v2 (approved by Alok, reel-style).
+ * "Hi" → welcome card (photo + 3 buttons) → services swipe cards / doctor cards / booking form (WhatsApp Flow).
+ * The form talks to Clinic Desk live (encrypted endpoint /wa-flow): real doctors, real 15-minute free times for any date,
+ * and a booking box picture made fresh for each patient. Confirm → booked in Clinic Desk → confirmed card + location + PDF + thank-you.
+ *
+ * Settings live outside the database so nothing in a clinic changes until a number is switched on:
+ *   /etc/clinicdesk-flow.json  { "<phone number id>": { "id": "<flow id>", "mode": "published"|"draft", "media": {...}, "geo": [lat, lng] } }
+ *   /etc/clinicdesk-flow.pem   the form's private key (its public key is uploaded to WhatsApp)
+ */
+import { createPrivateKey, privateDecrypt, constants, createDecipheriv, createCipheriv, createHmac } from 'node:crypto';
+import { readFileSync, existsSync } from 'node:fs';
+import { DateTime } from 'luxon';
+import type { Db } from '../db/index.ts';
+import { clip, phoneFull, today, minuteOf, now, TZ } from '../lib/util.ts';
+import { textTo, type Msg } from '../whatsapp/messages.ts';
+import { queueOutbox } from '../whatsapp/outbox.ts';
+import { waCfg } from '../whatsapp/connect.ts';
+import { loadClinic } from './core.ts';
+import { bookCfg, remindCfg } from './pa.ts';
+import { holidayOn } from './masters.ts';
+
+const CFG_FILE = process.env.CD_FLOW_FILE || '/etc/clinicdesk-flow.json';
+const KEY_FILE = process.env.CD_FLOW_KEY || '/etc/clinicdesk-flow.pem';
+const WKD = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+const toMin = (t: string) => { const [h, m] = String(t || '').split(':').map(Number); return (h || 0) * 60 + (m || 0); };
+const fmtMin = (m: number) => DateTime.fromObject({ hour: Math.floor(m / 60), minute: m % 60 }).toFormat('h:mm a');
+const parseTime = (t: string) => { const d = DateTime.fromFormat(String(t || '').trim().toUpperCase(), 'h:mm a'); return d.isValid ? d.hour * 60 + d.minute : -1; };
+const SECRET = () => process.env.CD_FLOW_SECRET || process.env.SESSION_SECRET || 'okaybridge-flow';
+const BASE = () => (process.env.PUBLIC_URL || 'https://clinic.okaybridge.com').replace(/\/$/, '');
+
+/* ---------------- settings ---------------- */
+type FCfg = { id: string; mode?: string; media?: any; geo?: [number, number]; lang?: string };
+let CFG: Record<string, FCfg> | null = null; let CFG_AT = 0;
+function allCfg(): Record<string, FCfg> {
+  if (CFG && Date.now() - CFG_AT < 30_000) return CFG;
+  try { CFG = existsSync(CFG_FILE) ? JSON.parse(readFileSync(CFG_FILE, 'utf8')) : {}; } catch (e) { console.error('waflow cfg', e); CFG = {}; }
+  CFG_AT = Date.now(); return CFG!;
+}
+const PUB = new Map<string, { ok: boolean; at: number }>();
+/** "auto" mode: draft until the form is published on WhatsApp, then normal (checked every 10 minutes). */
+async function published(flowId: string, token: string) {
+  const h = PUB.get(flowId); if (h && Date.now() - h.at < 600_000) return h.ok;
+  let ok = false; try { const r = await fetch(`https://graph.facebook.com/v21.0/${flowId}?fields=status`, { headers: { authorization: `Bearer ${token}` } }); const j: any = await r.json(); ok = j?.status === 'PUBLISHED'; } catch { ok = !!h?.ok; }
+  PUB.set(flowId, { ok, at: Date.now() }); return ok;
+}
+async function cfgOf(db: Db, clinicId: string) {
+  const w = await waCfg(db, clinicId); const c = allCfg()[String(w.phoneId || '')]; if (!c || !c.id) return null;
+  const mode = c.mode === 'auto' || !c.mode ? ((await published(c.id, w.token)) ? 'published' : 'draft') : c.mode;
+  return { ...c, mode, phoneId: String(w.phoneId) };
+}
+export async function flowOn(db: Db, clinicId: string) { return !!(await cfgOf(db, clinicId)); }
+const media = (c: FCfg | null, k: string) => { const m = c?.media || {}; const v = m[k]; return v ? (/^https?:/.test(v) ? v : (m.base || '') + v) : ''; };
+const mediaMap = (c: FCfg | null, k: string, name: string) => { const m = c?.media || {}; const v = (m[k] || {})[name] || (m[k] || {})['*']; return v ? (/^https?:/.test(v) ? v : (m.base || '') + v) : ''; };
+
+const B64 = new Map<string, string>();
+async function b64(url: string) {
+  if (!url) return ''; const hit = B64.get(url); if (hit) return hit;
+  try { const r = await fetch(url); if (!r.ok) return ''; const s = Buffer.from(await r.arrayBuffer()).toString('base64'); B64.set(url, s); return s; } catch { return ''; }
+}
+
+/* ---------------- clinic facts ---------------- */
+async function facts(db: Db, clinicId: string) {
+  const L: any = await loadClinic(db, clinicId); const s: any = L.clinic.settings; const B = bookCfg(s);
+  const docs = (L.doctors || []).filter((d: any) => B.docs[d.id] !== false);
+  const branches = (L.branches || []).filter((b: any) => b.active !== false);
+  return { L, s, B, docs, branches };
+}
+const areaOf = (b: any) => { const parts = String(b?.address || '').split(',').map(x => x.trim()).filter(Boolean); const p = parts.find(x => !/\d/.test(x)) || parts[0] || b?.name || ''; return clip(p, 40); };
+const placeOf = (L: any, b: any) => [L.clinic.name, areaOf(b)].filter(Boolean).join(', ');
+function weekOf(L: any, d: any) {
+  const s: any = L.clinic.settings;
+  return d.week && Object.keys(d.week).length && L.doctors.findIndex((x: any) => x.id === d.id) > 0 ? d.week : Object.fromEntries(WKD.map(k => [k, (s.hours?.[k] || []).map((h: string) => String(h).split('-'))]));
+}
+/** Free 15-minute starts for one doctor on one day (past times and booked times left out). */
+async function freeSlots(db: Db, L: any, d: any, day: string, step = 15) {
+  const s: any = L.clinic.settings;
+  if (holidayOn(s, day, d.id)) return [];
+  const lv = await db.one<any>('SELECT 1 FROM leaves WHERE clinic_id = $1 AND (doctor_id = $2 OR doctor_id IS NULL) AND day = $3', [L.clinic.id, d.id, day]).catch(() => null);
+  if (lv) return [];
+  const sh = (weekOf(L, d)[WKD[DateTime.fromISO(day).weekday % 7]] || []).map((x: any) => [toMin(x[0]), toMin(x[1])]);
+  if (!sh.length) return [];
+  const taken = await db.query<any>(`SELECT minute, duration FROM appointments WHERE clinic_id = $1 AND doctor_id = $2 AND day = $3 AND status IN ('booked','arrived')`, [L.clinic.id, d.id, day]);
+  const isToday = day === today(); const nowM = minuteOf(); const out: number[] = [];
+  for (const [a, b] of sh) for (let m = a; m + step <= b; m += step) {
+    if (isToday && m < nowM + 30) continue;
+    if (taken.some((t: any) => m < Number(t.minute) + Number(t.duration || 30) && Number(t.minute) < m + step)) continue;
+    out.push(m);
+  }
+  return out;
+}
+const docBranch = (d: any, branches: any[]) => d.branch_id || branches[0]?.id;
+const dayLabel = (day: string) => { const t = today(); const tm = DateTime.fromISO(t).plus({ days: 1 }).toISODate(); return day === t ? 'Today' : day === tm ? 'Tomorrow' : DateTime.fromISO(day).toFormat('ccc d LLL'); };
+const dayLong = (day: string) => DateTime.fromISO(day).toFormat('cccc, d LLLL');
+const HDAY = ['Ravivaar', 'Somvaar', 'Mangalvaar', 'Budhvaar', 'Guruvaar', 'Shukravaar', 'Shanivaar'];
+const HMON = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const hiDayLong = (day: string) => { const d = DateTime.fromISO(day); return `${HDAY[d.weekday % 7]}, ${d.day} ${HMON[d.month - 1]}`; };
+const hiDayShort = (day: string) => { const l = dayLabel(day); return l === 'Today' ? 'aaj' : l === 'Tomorrow' ? 'kal' : HDAY[DateTime.fromISO(day).weekday % 7] + ' ko'; };
+const hiTime = (m: number) => { const part = m < 720 ? 'subah' : m < 960 ? 'dopahar' : m < 1200 ? 'shaam' : 'raat'; const h = Math.floor(m / 60) % 12 || 12; return `${part} ${h}:${String(m % 60).padStart(2, '0')} baje`; };
+const feeOf = (L: any, d: any) => Number(d?.fees?.new || L.clinic.settings.fee || 0);
+
+/* ---------------- messages (wording approved 1 Dec 2026) ---------------- */
+const first = (n: string) => clip(String(n || '').trim().split(/\s+/)[0] || '', 20);
+const ji = (n: string, en: boolean) => first(n) ? (en ? first(n) : first(n) + ' ji') : '';
+async function langFor(db: Db, clinicId: string, phone: string, s: any) {
+  const r = await db.one<any>('SELECT lang FROM wa_contacts WHERE clinic_id = $1 AND phone = $2', [clinicId, phone]).catch(() => null);
+  return (r?.lang || s.defaultLang) === 'en';
+}
+export const T = {
+  welcome: (en: boolean, n: string, c: string) => en
+    ? `Hello ${ji(n, true) || 'there'} 🙏\n\nThank you for messaging *${c}*. We're glad you reached out to us.\n\nHow may we help you today? Whether you'd like to book an appointment, know our fees or learn about our doctors, choose an option below, or simply type your question.`
+    : `Namaste ${ji(n, false) || 'ji'} 🙏\n\n*${c}* ko message karne ke liye aapka shukriya. Humein khushi hai ki aapne humse sampark kiya.\n\nBataiye, hum aapki kya seva kar sakte hain? Appointment book karna ho, fees jaanni ho ya hamare doctors ke baare mein jaanna ho, neeche diye gaye vikalp chuniye, ya apna sawaal seedha likh dijiye.`,
+  welcomeBtns: (en: boolean): [string, string][] => en ? [['wf_book', 'Book appointment'], ['wf_svc', 'Services & fees'], ['wf_docs', 'Our doctors']] : [['wf_book', 'Appointment book'], ['wf_svc', 'Services aur fees'], ['wf_docs', 'Hamare doctor']],
+  bookBody: (en: boolean) => en ? '📅 *Book your visit*\nIt takes about a minute. Pick a service, day, doctor and time.' : '📅 *Apna appointment book kijiye*\nIsmein lagbhag ek minute lagega. Service, din, doctor aur samay chuniye.',
+  bookFoot: (en: boolean) => en ? 'Your details are used only for this booking.' : 'Aapki jaankari sirf is booking ke liye use hogi.',
+  bookCta: (en: boolean) => en ? 'Book now' : 'Book karein',
+  svcIntro: (en: boolean) => en ? '🩺 *Services and fees*\nSwipe to see what we offer 👉' : '🩺 *Hamari services aur fees*\nSwipe karke dekhiye 👉',
+  bookThis: (en: boolean) => en ? 'Book this' : 'Ye book karein',
+  confirmed: (en: boolean, a: any) => en
+    ? `✅ *${a.name}, your appointment is confirmed.*\n\nPlease reach the clinic 10 minutes before your time. Your appointment details are below:\n\n👩‍⚕️ Doctor: *${a.doc}*${a.spec ? ` (${a.spec})` : ''}\n📅 Day: *${a.dayLong}*\n🕙 Time: *${a.time}*\n🎫 Token: *${a.token}*\n📍 ${a.place}\n\nYour appointment receipt is attached as a PDF.`
+    : `✅ *${a.name} ji, aapka appointment confirm ho gaya hai.*\n\nKripya apne samay se 10 minute pehle clinic pahunchein. Aapke appointment ki jaankari neeche di gayi hai:\n\n👩‍⚕️ Doctor: *${a.doc}*${a.spec ? ` (${a.spec})` : ''}\n📅 Din: *${a.dayLong}*\n🕙 Samay: *${a.time}*\n🎫 Token: *${a.token}*\n📍 ${a.place}\n\nAppointment ki receipt PDF mein saath bheji ja rahi hai.`,
+  thanks: (en: boolean, a: any) => en ? `Thank you, ${a.name}.\nPlease reach on time, before ${a.time} on ${a.dayShort}.` : `Aapka dhanyavaad, ${a.name} ji.\nKripya ${a.dayShort} ${a.time} se pehle, samay par pahunchiyega.`,
+  sorry: (en: boolean, why: string) => en ? `😕 Sorry, ${why}\n\nPlease pick another time.` : `😕 Maaf kijiye, ${why}\n\nKripya koi doosra samay chuniye.`,
+};
+
+/* ---------------- outgoing builders ---------------- */
+const btnMsg = (to: string, body: string, btns: [string, string][], header?: string, footer = ''): Msg => ({
+  messaging_product: 'whatsapp', to, type: 'interactive',
+  interactive: { type: 'button', ...(header ? { header: { type: 'image', image: { link: header } } } : {}), body: { text: body.slice(0, 1024) }, ...(footer ? { footer: { text: footer.slice(0, 60) } } : {}),
+    action: { buttons: btns.slice(0, 3).map(b => ({ type: 'reply', reply: { id: b[0], title: b[1].slice(0, 20) } })) } },
+});
+
+/** Data the form's first screen needs (services, branches, dates). */
+async function firstData(db: Db, clinicId: string, phone: string, name: string, c: FCfg) {
+  const { L, s, B, branches } = await facts(db, clinicId);
+  const tr = (s.treatments || []).filter((t: any) => !t.off && !['Product', 'Investigation', 'Registration'].includes(t.type)).slice(0, 10);
+  const services = [] as any[];
+  for (const t of (tr.length ? tr : [{ n: 'Consultation', p: s.fee || 0 }])) {
+    const ic = await b64(mediaMap(c, 'icon', t.n) || media(c, 'icon_default'));
+    services.push({ id: clip(t.n, 80), title: clip(t.n, 30), description: clip([mediaMap(c, 'about', t.n), t.p ? `From ₹${t.p}` : ''].filter(Boolean).join(' · '), 300), ...(ic ? { image: ic } : {}) });
+  }
+  const bic = await b64(media(c, 'icon_branch'));
+  const brs = (branches.length ? branches : [{ id: 'main', name: L.clinic.name, address: '' }]).slice(0, 10).map((b: any) => ({ id: b.id, title: clip(b.name || L.clinic.name, 30), description: clip([areaOf(b), s.hours ? '' : ''].filter(Boolean).join(' · ') || L.clinic.name, 300), ...(bic ? { image: bic } : {}) }));
+  const t = today(); const max = DateTime.fromISO(t).plus({ days: Math.max(7, Math.min(60, Number(B.days) || 30)) }).toISODate()!;
+  const off: string[] = [];
+  return { services, branches: brs, bsel: brs[0].id, area: areaOf(branches[0]) || L.clinic.name, mindate: t, maxdate: max, offdays: off, pname: clip(name || '', 40) };
+}
+const sign = (s: string) => createHmac('sha256', SECRET()).update(s).digest('base64url').slice(0, 16);
+const token = (clinicId: string, phone: string) => { const body = Buffer.from(JSON.stringify({ c: clinicId, p: phone, t: Date.now() })).toString('base64url'); return body + '.' + sign(body); };
+function untoken(tok: string): { c: string; p: string } | null {
+  const [body, sig] = String(tok || '').split('.'); if (!body || sig !== sign(body)) return null;
+  try { const j = JSON.parse(Buffer.from(body, 'base64url').toString()); return { c: j.c, p: j.p }; } catch { return null; }
+}
+export async function formMsg(db: Db, clinicId: string, phone: string, name: string, en: boolean): Promise<Msg | null> {
+  const c = await cfgOf(db, clinicId); if (!c) return null;
+  const data = await firstData(db, clinicId, phone, name, c);
+  return { messaging_product: 'whatsapp', to: phone, type: 'interactive', interactive: { type: 'flow', body: { text: T.bookBody(en) }, footer: { text: T.bookFoot(en) },
+    action: { name: 'flow', parameters: { flow_message_version: '3', flow_id: c.id, flow_cta: T.bookCta(en), ...(c.mode === 'draft' ? { mode: 'draft' } : {}), flow_token: token(clinicId, phone), flow_action: 'navigate', flow_action_payload: { screen: 'SERVICE', data } } } } } as any;
+}
+
+/** "Hi" → the welcome card. Returns false when this clinic's number is not switched to the new front desk. */
+export async function welcome(db: Db, clinicId: string, phone: string, name: string): Promise<boolean> {
+  const c = await cfgOf(db, clinicId); if (!c) return false;
+  const { L, s } = await facts(db, clinicId); const en = await langFor(db, clinicId, phone, s);
+  await queueOutbox(db, clinicId, [btnMsg(phone, T.welcome(en, name, L.clinic.name), T.welcomeBtns(en), media(c, 'welcome') || undefined, en ? 'Looking for something else? Just type it here.' : 'Kuch aur poochna hai? Yahin likh dijiye.')]);
+  return true;
+}
+
+/** Button taps and form replies. Returns true when handled here. */
+export async function frontDesk(db: Db, clinicId: string, phone: string, name: string, btn: string): Promise<boolean> {
+  const c = await cfgOf(db, clinicId); if (!c) return false;
+  const { L, s, docs, branches } = await facts(db, clinicId); const en = await langFor(db, clinicId, phone, s);
+  if (btn === 'wf_book' || btn.startsWith('wf_bk:') || btn.startsWith('wf_bd:')) { const m = await formMsg(db, clinicId, phone, name, en); if (m) await queueOutbox(db, clinicId, [m]); return true; }
+  if (btn === 'wf_svc') {
+    const tr = (s.treatments || []).filter((t: any) => !t.off && !['Product', 'Investigation', 'Registration'].includes(t.type)).slice(0, 10);
+    const withPic = tr.filter((t: any) => mediaMap(c, 'photo', t.n));
+    if (withPic.length >= 2) {
+      const cards = withPic.map((t: any, i: number) => ({ card_index: i, type: 'button', header: { type: 'image', image: { link: mediaMap(c, 'photo', t.n) } },
+        body: { text: clip(`*${t.n}*\n${mediaMap(c, 'about', t.n) ? mediaMap(c, 'about', t.n) + '\n' : ''}${t.p ? `*From ₹${t.p}*` : ''}`, 160) },
+        action: { buttons: [{ type: 'quick_reply', quick_reply: { id: 'wf_bk:' + i, title: T.bookThis(en) } }] } }));
+      await queueOutbox(db, clinicId, [{ messaging_product: 'whatsapp', to: phone, type: 'interactive', interactive: { type: 'carousel', body: { text: T.svcIntro(en) }, action: { cards } } } as any]);
+    } else {
+      const lines = tr.map((t: any) => `• *${t.n}*${t.p ? ` · From ₹${t.p}` : ''}`).join('\n');
+      await queueOutbox(db, clinicId, [btnMsg(phone, `${T.svcIntro(en).split('\n')[0]}\n\n${lines || (en ? 'Please ask us about our services.' : 'Services ke baare mein humse poochiye.')}`, [['wf_book', en ? 'Book appointment' : 'Appointment book']])]);
+    }
+    return true;
+  }
+  if (btn === 'wf_docs') {
+    const out: Msg[] = [];
+    for (const d of docs.slice(0, 5)) {
+      let next = '';
+      for (let i = 0; i < 14 && !next; i++) { const day = DateTime.fromISO(today()).plus({ days: i }).toISODate()!; const f = await freeSlots(db, L, d, day); if (f.length) next = `${dayLabel(day)}, ${fmtMin(f[0])}`; }
+      const fee = feeOf(L, d); const exp = d.info?.exp || d.info?.years;
+      const body = `👩‍⚕️ *${d.name}*\n${[d.speciality || d.dept, exp ? `${exp}+ yrs` : ''].filter(Boolean).join(' · ')}${d.info?.lang ? '\n' + d.info.lang : ''}${next ? `\n\n🗓️ *${en ? 'Next free' : 'Agla free samay'}:* ${next}${fee ? ' · ₹' + fee : ''}` : ''}`;
+      out.push(btnMsg(phone, body, [['wf_bd:' + d.id, clip((en ? 'Book ' : 'Book ') + d.name.replace(/^Dr\.?\s*/i, 'Dr. ').split(' ').slice(0, 2).join(' '), 20)]], mediaMap(c, 'photo_doc', d.name) || undefined));
+    }
+    if (out.length) await queueOutbox(db, clinicId, out);
+    return true;
+  }
+  if (btn === 'wf_team') {
+    await db.query(`INSERT INTO calls (id, clinic_id, kind, phone, name, reason) VALUES ($1,$2,'cb',$3,$4,$5)`, ['c' + Math.random().toString(36).slice(2, 10), clinicId, phone, clip(name, 40), 'Asked to talk (WhatsApp)']).catch(() => null);
+    await queueOutbox(db, clinicId, [textTo(phone, en ? 'Thank you. Someone from our team will call you soon.' : 'Dhanyavaad. Hamari team aapko jald hi call karegi.')]);
+    return true;
+  }
+  if (btn.startsWith('nfm:')) { await formDone(db, clinicId, phone, name, btn.slice(4), c, en); return true; }
+  return false;
+}
+
+/* ---------------- after Confirm ---------------- */
+async function formDone(db: Db, clinicId: string, phone: string, waName: string, raw: string, c: FCfg, en: boolean) {
+  let r: any = {}; try { r = JSON.parse(raw); } catch { return; }
+  if (!r.doc || !r.time) return;
+  const { L, docs, branches } = await facts(db, clinicId);
+  const d = docs.find((x: any) => x.id === r.doc) || docs.find((x: any) => x.name === r.doc);
+  const day = r.day === 'Today' ? today() : r.day === 'Tomorrow' ? DateTime.fromISO(today()).plus({ days: 1 }).toISODate()! : String(r.date || '').slice(0, 10);
+  const min = parseTime(r.time);
+  const name = clip(String(r.name || waName || '').trim(), 40) || 'Patient';
+  if (!d || !/^\d{4}-\d{2}-\d{2}$/.test(day) || min < 0) { await queueOutbox(db, clinicId, [textTo(phone, T.sorry(en, en ? 'we could not read that booking.' : 'yeh booking padh nahi paaye.'))]); return; }
+  const { ACTIONS } = await import('./actions.ts');
+  const notes = clip([r.sex, r.age ? r.age + ' yrs' : '', r.ptype, r.pay === 'insurance' ? 'Insurance / TPA' : r.pay === 'notsure' ? 'Payment: not sure' : 'Pay at clinic'].filter(Boolean).join(' · '), 200);
+  let apptId = '';
+  try {
+    await db.tx(async (q: any) => {
+      const L2: any = await loadClinic(q, clinicId, true, d.id);
+      const ctx: any = { q, ...L2, user: { id: 'web', name: 'WhatsApp form', role: 'reception', phone: '' }, role: 'reception', staffRole: 'reception', isDoc: false, can: () => true, granted: false, by: 'WhatsApp form', day: today(), out: [], res: {}, appUrl: '' };
+      await ACTIONS.v8_appt_add(ctx, { doc: d.id, date: day, time: min, dur: 15, vtype: r.ptype === 'Existing patient' ? '' : 'new', reason: clip([r.svc, r.reason].filter(Boolean).join(' · '), 80), notes, phone, name, src: 'WhatsApp form', tellDoc: remindCfg(L2.clinic.settings).tellDoc });
+      const a = await q.one(`SELECT a.id FROM appointments a WHERE a.clinic_id = $1 AND a.doctor_id = $2 AND a.day = $3 AND a.minute = $4 AND a.status = 'booked' ORDER BY a.created_at DESC LIMIT 1`, [clinicId, d.id, day, min]);
+      apptId = a?.id || '';
+      await queueOutbox(q, clinicId, ctx.out.filter((m: any) => m.to !== phone)); // the patient gets our card below instead of the usual text
+    });
+  } catch (e: any) {
+    const why = String(e?.message || '').replace(/^(CLASH|QUOTA):/, '').replace(/\s*\([^)]*\)/g, '').trim(); // never show another patient's name
+    await queueOutbox(db, clinicId, [textTo(phone, T.sorry(en, why ? why.charAt(0).toLowerCase() + why.slice(1) : (en ? 'that time was just taken.' : 'yeh samay abhi book ho gaya.')))]);
+    const m = await formMsg(db, clinicId, phone, name, en); if (m) await queueOutbox(db, clinicId, [m]);
+    return;
+  }
+  if (!apptId) return;
+  await sendConfirmed(db, clinicId, apptId, en, c);
+}
+
+async function apptView(db: Db, clinicId: string, id: string) {
+  const a = await db.one<any>(`SELECT a.*, p.name, p.phone, d.name AS dname, d.speciality AS dspec, d.branch_id, d.fees, d.room FROM appointments a JOIN patients p ON p.id = a.patient_id LEFT JOIN doctors d ON d.id = a.doctor_id WHERE a.clinic_id = $1 AND a.id = $2`, [clinicId, id]);
+  if (!a) return null;
+  const { L, branches } = await facts(db, clinicId);
+  const day = String(a.day).slice(0, 10); const br = branches.find((b: any) => b.id === a.branch_id) || branches[0];
+  const tk = await db.one<any>(`SELECT count(*)::int AS n FROM appointments WHERE clinic_id = $1 AND doctor_id = $2 AND day = $3 AND status IN ('booked','arrived','done') AND minute <= $4`, [clinicId, a.doctor_id, day, a.minute]);
+  return { a, L, br, day, token: Number(tk?.n || 1), time: fmtMin(Number(a.minute)), dayLong: dayLong(day), dayShort: dayLabel(day) === 'Today' ? 'today' : dayLabel(day) === 'Tomorrow' ? 'tomorrow' : DateTime.fromISO(day).toFormat('cccc'), place: placeOf(L, br), fee: Number(a.fee || a.fees?.new || L.clinic.settings.fee || 0) };
+}
+
+async function sendConfirmed(db: Db, clinicId: string, id: string, en: boolean, c: FCfg) {
+  const v = await apptView(db, clinicId, id); if (!v) return;
+  const { a, L, br } = v; const phone = a.phone;
+  const m0 = Number(a.minute); const info = { name: first(a.name) || a.name, doc: a.dname, spec: a.dspec, dayLong: en ? v.dayLong : hiDayLong(v.day), dayShort: en ? v.dayShort : hiDayShort(v.day), time: en ? v.time : hiTime(m0), token: v.token, place: v.place };
+  const msgs: Msg[] = [];
+  msgs.push(btnMsg(phone, T.confirmed(en, info), en ? [['ac:' + a.id, 'Reschedule'], ['wf_team', 'Talk to our team']] : [['ac:' + a.id, 'Samay badlein'], ['wf_team', 'Team se baat']], media(c, 'confirm') || undefined, L.clinic.name));
+  const geo = c.geo; if (geo && geo.length === 2) msgs.push({ messaging_product: 'whatsapp', to: phone, type: 'location', location: { latitude: geo[0], longitude: geo[1], name: L.clinic.name, address: clip(br?.address || v.place, 200) } } as any);
+  const pdf = `${BASE()}/wa-doc/${a.id}.${sign(clinicId + ':' + a.id)}.pdf`;
+  msgs.push({ messaging_product: 'whatsapp', to: phone, type: 'document', document: { link: pdf, filename: `Appointment ${DateTime.fromISO(v.day).toFormat('d LLL')} - ${L.clinic.name}.pdf`, caption: en ? '🧾 Your appointment receipt' : '🧾 Aapke appointment ki receipt' } } as any);
+  msgs.push({ ...textTo(phone, T.thanks(en, info)), after: DateTime.now().plus({ seconds: 6 }).toISO() } as any);
+  await queueOutbox(db, clinicId, msgs);
+}
+
+/* ---------------- the form's live endpoint (/wa-flow) ---------------- */
+let KEY: any = null;
+/** The form's PUBLIC key (safe to show) so it can be registered with WhatsApp. */
+export function flowPublicKey() { const k = key(); if (!k) return ''; const { createPublicKey } = require_crypto(); return createPublicKey(k).export({ type: 'spki', format: 'pem' }).toString(); }
+import * as nodeCrypto from 'node:crypto'; const require_crypto = () => nodeCrypto;
+function key() { if (!KEY && existsSync(KEY_FILE)) KEY = createPrivateKey({ key: readFileSync(KEY_FILE, 'utf8'), passphrase: process.env.CD_FLOW_KEY_PASS || undefined }); return KEY; }
+export async function flowEndpoint(db: Db, body: any): Promise<{ status: number; text: string }> {
+  const k = key(); if (!k) return { status: 500, text: 'no key' };
+  let aes: Buffer, iv: Buffer, req: any;
+  try {
+    aes = privateDecrypt({ key: k, padding: constants.RSA_PKCS1_OAEP_PADDING, oaepHash: 'sha256' }, Buffer.from(body.encrypted_aes_key, 'base64'));
+    iv = Buffer.from(body.initial_vector, 'base64');
+    const enc = Buffer.from(body.encrypted_flow_data, 'base64'); const tag = enc.subarray(enc.length - 16); const data = enc.subarray(0, enc.length - 16);
+    const dc = createDecipheriv('aes-128-gcm', aes, iv); dc.setAuthTag(tag); req = JSON.parse(Buffer.concat([dc.update(data), dc.final()]).toString('utf8'));
+  } catch (e) { console.error('wa-flow decrypt', e); return { status: 421, text: 'decrypt failed' }; }
+  let res: any;
+  try { res = await flowStep(db, req); } catch (e) { console.error('wa-flow step', e); res = { screen: req.screen || 'WHEN', data: { error_message: 'Something went wrong. Please try again.' } }; }
+  const fiv = Buffer.from(iv.map(b => ~b & 0xff)); const ci = createCipheriv('aes-128-gcm', aes, fiv);
+  const out = Buffer.concat([ci.update(JSON.stringify(res), 'utf8'), ci.final(), ci.getAuthTag()]).toString('base64');
+  return { status: 200, text: out };
+}
+
+async function flowStep(db: Db, req: any): Promise<any> {
+  if (req.action === 'ping') return { data: { status: 'active' } };
+  if (req.data?.error) return { data: { acknowledged: true } };
+  const who = untoken(req.flow_token); if (!who) return { screen: req.screen || 'SERVICE', data: { error_message: 'This form has expired. Please send Hi to get a new one.' } };
+  const clinicId = who.c; const c = await cfgOf(db, clinicId);
+  const x = req.data || {}; const { L, docs, branches } = await facts(db, clinicId);
+  const day = x.day === 'Today' ? today() : x.day === 'Tomorrow' ? DateTime.fromISO(today()).plus({ days: 1 }).toISODate()! : String(x.date || '').slice(0, 10);
+  if (x.step === 'when') {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return { screen: 'WHEN', data: { error_message: 'Please pick a date.' } };
+    const br = x.branch || branches[0]?.id; const list = docs.filter((d: any) => !br || docBranch(d, branches) === br || branches.length <= 1);
+    const doctors: any[] = []; const all = new Set<number>();
+    for (const d of list) {
+      const f = await freeSlots(db, L, d, day); if (!f.length) continue; f.forEach(m => all.add(m));
+      const exp = d.info?.exp || d.info?.years; const pic = await b64(mediaMap(c, 'avatar', d.name) || '');
+      const on = `${fmtMin(f[0])} – ${fmtMin(f[f.length - 1] + 15)}`;
+      doctors.push({ id: d.id, title: clip(d.name, 30), description: clip([d.speciality || d.dept, exp ? `${exp}+ yrs` : '', `Free ${on}`].filter(Boolean).join(' · '), 300), ...(pic ? { image: pic } : {}) });
+    }
+    if (!doctors.length) return { screen: 'WHEN', data: { error_message: `No free times on ${dayLabel(day)}. Please pick another day.` } };
+    let ts = [...all].sort((a, b) => a - b); for (let k = 2; ts.length > 20; k++) ts = [...all].sort((a, b) => a - b).filter(m => m % (15 * k) === 0 || false); // WhatsApp shows at most 20 chips: thin to every 30/45 min on long days
+    if (!ts.length) ts = [...all].sort((a, b) => a - b); if (ts.length > 20) ts = ts.slice(0, 20);
+    const times = ts.map(m => ({ id: fmtMin(m), title: fmtMin(m) }));
+    const brObj = branches.find((b: any) => b.id === br) || branches[0];
+    return { screen: 'DOCTOR', data: { doctors, times, caption: `${areaOf(brObj) || L.clinic.name} · ${dayLabel(day)}` } };
+  }
+  if (x.step === 'doctor') {
+    const d = docs.find((y: any) => y.id === x.doc); const m = parseTime(x.time);
+    if (!d || m < 0) return { screen: 'DOCTOR', data: { error_message: 'Please pick a doctor and a time.' } };
+    const f = await freeSlots(db, L, d, day);
+    if (!f.includes(m)) { const near = f.find(y => y >= m) ?? f[0]; return { screen: 'DOCTOR', data: { error_message: near != null ? `${d.name} is not free at ${x.time}. Nearest free time: ${fmtMin(near)}.` : `${d.name} has no free time that day.` } }; }
+    const w = await db.one<any>('SELECT name FROM wa_contacts WHERE clinic_id = $1 AND phone = $2', [clinicId, who.p]).catch(() => null);
+    return { screen: 'WHO', data: { pname: clip(w?.name || '', 40) } };
+  }
+  if (x.step === 'more') {
+    const d = docs.find((y: any) => y.id === x.doc); const br = branches.find((b: any) => b.id === x.branch) || branches[0];
+    const fee = feeOf(L, d);
+    const rows: [string, string][] = [['Service', clip(x.svc || 'Consultation', 34)], ['Doctor', clip(d?.name || '', 34)], ['Date and time', `${DateTime.fromISO(day).toFormat('ccc d LLL')}, ${x.time}`], ['Where', clip(placeOf(L, br), 34)], ['Patient', clip(`${x.name || ''}${x.age ? ', ' + x.age : ''}`, 34)], ['Contact', '+' + String(who.p).replace(/^(\d{2})(\d{5})(\d{5})$/, '$1 $2 $3')]];
+    return { screen: 'CONFIRM', data: { card: await cardPng(rows), fee: fee ? `₹${fee}` : 'as per clinic' } };
+  }
+  return { screen: req.screen || 'SERVICE', data: {} };
+}
+
+/* ---------------- the booking box picture ---------------- */
+const esc = (s: string) => String(s).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' } as any)[ch]);
+async function cardPng(rows: [string, string][]) {
+  const k = 4, W = 343 * k, pad = 14 * k, lh = 25 * k, fs = 15 * k, H = pad * 2 + lh * (rows.length - 1) + fs + 6 * k;
+  const txt = rows.map(([a, v], i) => { const y = pad + fs * 0.85 + i * lh; return `<text x="${pad}" y="${y}" font-size="${fs}" fill="#66707A" font-family="Inter, DejaVu Sans, sans-serif">${esc(a)}</text><text x="${W - pad}" y="${y}" font-size="${fs}" font-weight="600" text-anchor="end" fill="#111827" font-family="Inter, DejaVu Sans, sans-serif">${esc(v)}</text>`; }).join('');
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><rect width="${W}" height="${H}" fill="#ffffff"/><rect width="${W}" height="${H}" rx="${12 * k}" fill="#F3F4F6"/>${txt}</svg>`;
+  try { const { Resvg } = await import('@resvg/resvg-js' as any); return Buffer.from(new Resvg(svg, { font: { loadSystemFonts: true, defaultFontFamily: 'Inter' } }).render().asPng()).toString('base64'); }
+  catch (e) { console.error('card png', e); return ''; }
+}
+
+/* ---------------- the appointment PDF (/wa-doc/<id>.<sig>.pdf) ---------------- */
+export async function apptPdf(db: Db, file: string): Promise<Buffer | null> {
+  const m = String(file || '').match(/^(a[a-z0-9]+)\.([A-Za-z0-9_-]{16})\.pdf$/); if (!m) return null;
+  const row = await db.one<any>('SELECT clinic_id FROM appointments WHERE id = $1', [m[1]]); if (!row || sign(row.clinic_id + ':' + m[1]) !== m[2]) return null;
+  const v = await apptView(db, row.clinic_id, m[1]); if (!v) return null;
+  const { a, L, br } = v; const brPhone = br?.phone || '';
+  const rows: [string, string][] = [['Patient', a.name], ['Doctor', a.dname || ''], ['', a.dspec || ''], ['Date and time', `${DateTime.fromISO(v.day).toFormat('ccc d LLL yyyy')}, ${v.time}`], ['Token', String(v.token)], ['Visit', clip(a.reason || 'Consultation', 48)], ['Where', clip(v.place, 48)]];
+  return pdfDoc(L.clinic.name, br?.address || '', brPhone, a.id.toUpperCase().slice(0, 7), rows, v.fee, String(a.notes || '').includes('Insurance') ? 'Insurance / TPA' : String(a.notes || '').includes('not sure') ? 'To be confirmed at reception' : 'Pay at the clinic (cash / UPI)', DateTime.fromJSDate(new Date(a.created_at)).setZone(TZ).toFormat('d LLL yyyy, h:mm a'));
+}
+/** A small hand-made PDF (A5, built-in Helvetica) so no extra library is needed. */
+function pdfDoc(clinic: string, address: string, phone: string, ref: string, rows: [string, string][], fee: number, pay: string, booked: string) {
+  const W = 420, H = 595; const ops: string[] = []; const P = (s: string) => String(s).replace(/₹/g, 'Rs. ').replace(/[\\()]/g, ch => '\\' + ch).replace(/[^\x20-\xFF]/g, ' ');
+  const rgb = (h: string) => [1, 3, 5].map(i => (parseInt(h.slice(i, i + 2), 16) / 255).toFixed(3)).join(' ');
+  const rect = (x: number, y: number, w: number, h: number, c: string) => ops.push(`${rgb(c)} rg ${x} ${y} ${w} ${h} re f`);
+  const text = (x: number, y: number, s: string, size: number, c: string, bold = false, right = false) => { const w = right ? s.length * size * (bold ? 0.56 : 0.52) : 0; ops.push(`BT /${bold ? 'F2' : 'F1'} ${size} Tf ${rgb(c)} rg ${(x - w).toFixed(1)} ${y} Td (${P(s)}) Tj ET`); };
+  const line = (y: number) => ops.push(`${rgb('#E4E7EC')} RG 0.8 w 28 ${y} m ${W - 28} ${y} l S`);
+  const NAVY = '#0D2C68', GREY = '#667085', DARK = '#1D2939';
+  rect(0, H - 92, W, 92, NAVY);
+  text(28, H - 44, clinic.toUpperCase(), 17, '#FFFFFF', true); text(28, H - 62, clip(address || 'Clinic', 60), 9, '#A0D2FF');
+  text(W - 28, H - 44, 'Appointment slip', 9, '#FFFFFF', false, true); text(W - 28, H - 62, ref, 11, '#FFFFFF', true, true);
+  let y = H - 126; rect(28, y - 6, 108, 22, '#12805C'); text(38, y + 1, 'CONFIRMED', 9.5, '#FFFFFF', true); text(W - 28, y + 1, `Booked ${booked} via WhatsApp`, 8, GREY, false, true);
+  y -= 38; rect(28, y - rows.length * 21 + 8, W - 56, rows.length * 21 + 14, '#F3F6FA');
+  for (const [k, v] of rows) { text(42, y, k, 9.5, GREY); text(W - 42, y, clip(v, 46), k ? 9.5 : 8.5, k ? NAVY : GREY, !!k, true); y -= 21; }
+  y -= 22; text(28, y, 'Payment', 11, NAVY, true); y -= 20;
+  for (const [k, v, b] of [['Consultation fee', fee ? `Rs. ${fee.toFixed(2)}` : 'As per clinic', false], ['Payment', pay, false], ['Amount due at visit', fee ? `Rs. ${fee.toFixed(2)}` : '-', true]] as [string, string, boolean][]) { text(28, y, k, 9.5, b ? NAVY : GREY, b); text(W - 28, y, v, 9.5, NAVY, b, true); line(y - 8); y -= 24; }
+  y -= 8; text(28, y, 'Before you come', 11, NAVY, true); y -= 18;
+  for (const t of ['- Please arrive 10 minutes early and show this slip at the reception.', '- Bring old prescriptions and test reports, if any.', '- To change or cancel, reply to us on WhatsApp.']) { text(28, y, t, 8.8, DARK); y -= 15; }
+  line(58); text(28, 44, clip(`${clinic}${address ? ' | ' + address : ''}${phone ? ' | ' + phone : ''}`, 90), 7.5, GREY); text(28, 33, 'This is an appointment slip, not a tax invoice. Your bill is given at the clinic.', 7.5, GREY);
+  const stream = ops.join('\n');
+  const objs = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>', `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${H}] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >>`, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>', '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>', `<< /Length ${Buffer.byteLength(stream)} >>\nstream\n${stream}\nendstream`];
+  let out = '%PDF-1.4\n'; const offs: number[] = [];
+  objs.forEach((o, i) => { offs.push(Buffer.byteLength(out)); out += `${i + 1} 0 obj\n${o}\nendobj\n`; });
+  const x = Buffer.byteLength(out); out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n` + offs.map(o => String(o).padStart(10, '0') + ' 00000 n \n').join('') + `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${x}\n%%EOF`;
+  return Buffer.from(out, 'latin1');
+}
