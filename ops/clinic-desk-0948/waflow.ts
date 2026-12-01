@@ -57,7 +57,15 @@ const mediaMap = (c: FCfg | null, k: string, name: string) => { const m = c?.med
 const B64 = new Map<string, string>();
 async function b64(url: string) {
   if (!url) return ''; const hit = B64.get(url); if (hit) return hit;
-  try { const r = await fetch(url); if (!r.ok) return ''; const s = Buffer.from(await r.arrayBuffer()).toString('base64'); B64.set(url, s); return s; } catch { return ''; }
+  try { const r = await fetch(url, { signal: AbortSignal.timeout(3500) }); if (!r.ok) return ''; const s = Buffer.from(await r.arrayBuffer()).toString('base64'); B64.set(url, s); return s; } catch { return ''; }
+}
+/** Load every picture the form uses once, in the background, so no form step waits for GitHub. */
+let warmAt = 0;
+function warm(c: FCfg | null) {
+  if (!c || Date.now() - warmAt < 10 * 60_000) return; warmAt = Date.now(); const m: any = c.media || {}; const base = m.base || '';
+  const urls = [m.icon_branch, m.icon_default, 'ic_general.png', 'ic_dental.png', 'ic_skin.png', 'ic_child.png', ...Object.values(m.avatar || {}), ...Object.values(m.icon || {})]
+    .filter(Boolean).map((v: any) => /^https?:/.test(v) ? v : base + v);
+  Promise.all(urls.map(u => b64(u))).catch(() => null);
 }
 
 /* ---------------- clinic facts ---------------- */
@@ -182,7 +190,7 @@ export async function formMsg(db: Db, clinicId: string, phone: string, name: str
 
 /** "Hi" → the welcome card. Returns false when this clinic's number is not switched to the new front desk. */
 export async function welcome(db: Db, clinicId: string, phone: string, name: string): Promise<boolean> {
-  const c = await cfgOf(db, clinicId); if (!c) return false;
+  const c = await cfgOf(db, clinicId); if (!c) return false; warm(c);
   const { L, s } = await facts(db, clinicId); const en = await langFor(db, clinicId, phone, s);
   await queueOutbox(db, clinicId, [btnMsg(phone, T.welcome(en, name, L.clinic.name), T.welcomeBtns(en), media(c, 'welcome') || undefined, en ? 'Looking for something else? Just type it here.' : 'Kuch aur poochna hai? Yahin likh dijiye.')]);
   return true;
@@ -326,7 +334,7 @@ async function flowStep(db: Db, req: any): Promise<any> {
   if (req.action === 'ping') return { data: { status: 'active' } };
   if (req.data?.error) return { data: { acknowledged: true } };
   const who = untoken(req.flow_token); if (!who) return { screen: req.screen || 'SERVICE', data: { error_message: 'This form has expired. Please send Hi to get a new one.' } };
-  const clinicId = who.c; const c = await cfgOf(db, clinicId);
+  const clinicId = who.c; const c = await cfgOf(db, clinicId); warm(c);
   const x0 = req.data || {}; const x: any = Object.fromEntries(Object.entries(x0).map(([k, v]) => [k, one(v)])); const { L, docs, branches } = await facts(db, clinicId);
   const day = x.day === 'Today' ? today() : x.day === 'Tomorrow' ? DateTime.fromISO(today()).plus({ days: 1 }).toISODate()! : String(x.date || '').slice(0, 10);
   if (x.step === 'when') {
