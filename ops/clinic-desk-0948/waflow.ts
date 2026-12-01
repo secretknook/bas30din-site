@@ -214,7 +214,7 @@ export async function frontDesk(db: Db, clinicId: string, phone: string, name: s
       const items = (parts.find(x => x !== langs) || '').split(/,\s*|\s+and\s+/).filter(Boolean); let what = '';
       for (const it of items) { const nx = what ? what + ', ' + it : it; if (nx.length > 34) break; what = nx; }
       const fee = feeOf(L, d); const br = brs.find((b: any) => b.id === docBranch(d, brs));
-      const body = [`*${d.name}*`, [d.speciality || d.dept, yrs ? `${yrs}+ years` : ''].filter(Boolean).join(' · '), what, langs, next ? `*Next: ${next}${fee ? ' · ₹' + fee : ''}*` : ''].filter(Boolean).join('\n');
+      const body = [`*${d.name}*`, [d.speciality || d.dept, yrs ? `${yrs}+ years` : ''].filter(Boolean).join(' · '), d.degree || '', langs, next ? `*Next: ${next}${fee ? ' · ₹' + fee : ''}*` : ''].filter(Boolean).join('\n');
       const nm = String(d.name).replace(/^Dr\.?\s*/i, '').split(' ')[0];
       cards.push({ card_index: cards.length, type: 'button', header: { type: 'image', image: { link: mediaMap(c, 'photo_doc', d.name) } }, body: { text: clip(body, 160) },
         action: { buttons: [{ type: 'quick_reply', quick_reply: { id: 'wf_bd:' + d.id, title: clip(`Book Dr. ${nm}`, 20) } }] } });
