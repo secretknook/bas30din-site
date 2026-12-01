@@ -68,7 +68,9 @@ async function facts(db: Db, clinicId: string) {
   return { L, s, B, docs, branches };
 }
 const areaOf = (b: any) => { const parts = String(b?.address || '').split(',').map(x => x.trim()).filter(Boolean); const p = parts.find(x => !/\d/.test(x)) || parts[0] || b?.name || ''; return clip(p, 40); };
-const placeOf = (L: any, b: any) => [L.clinic.name, areaOf(b)].filter(Boolean).join(', ');
+const brTitle = (b: any, L: any) => { const n = String(b?.name || '').trim(); return clip(!n || /^(main|main branch|head office)$/i.test(n) ? (areaOf(b) || L.clinic.name) : n, 30); };
+const brAddr = (b: any) => clip(String(b?.address || '').replace(/\s*,\s*/g, ', ').replace(/,\s*$/, ''), 120);
+const placeOf = (L: any, b: any) => [L.clinic.name, b ? brTitle(b, L) : ''].filter(Boolean).join(', ');
 function weekOf(L: any, d: any) {
   const s: any = L.clinic.settings;
   return d.week && Object.keys(d.week).length && L.doctors.findIndex((x: any) => x.id === d.id) > 0 ? d.week : Object.fromEntries(WKD.map(k => [k, (s.hours?.[k] || []).map((h: string) => String(h).split('-'))]));
@@ -143,10 +145,10 @@ async function firstData(db: Db, clinicId: string, phone: string, name: string, 
     services.push({ id: clip(t.n, 80), title: clip(t.n, 30), description: clip([mediaMap(c, 'about', t.n), t.p ? `From ₹${t.p}` : ''].filter(Boolean).join(' · '), 300), ...(ic ? { image: ic } : {}) });
   }
   const bic = await b64(media(c, 'icon_branch'));
-  const brs = (branches.length ? branches : [{ id: 'main', name: L.clinic.name, address: '' }]).slice(0, 10).map((b: any) => ({ id: b.id, title: clip(b.name || L.clinic.name, 30), description: clip([areaOf(b), s.hours ? '' : ''].filter(Boolean).join(' · ') || L.clinic.name, 300), ...(bic ? { image: bic } : {}) }));
+  const brs = (branches.length ? branches : [{ id: 'main', name: L.clinic.name, address: '' }]).slice(0, 10).map((b: any) => ({ id: b.id, title: brTitle(b, L), description: brAddr(b) || areaOf(b) || L.clinic.name, ...(bic ? { image: bic } : {}) }));
   const t = today(); const max = DateTime.fromISO(t).plus({ days: Math.max(7, Math.min(60, Number(B.days) || 30)) }).toISODate()!;
   const off: string[] = [];
-  return { services, branches: brs, bsel: brs[0].id, area: areaOf(branches[0]) || L.clinic.name, mindate: t, maxdate: max, offdays: off, pname: clip(name || '', 40) };
+  return { services, branches: brs, bsel: brs[0].id, area: brTitle(branches[0] || {}, L), mindate: t, maxdate: max, offdays: off, pname: clip(name || '', 40) };
 }
 const sign = (s: string) => createHmac('sha256', SECRET()).update(s).digest('base64url').slice(0, 16);
 const token = (clinicId: string, phone: string) => { const body = Buffer.from(JSON.stringify({ c: clinicId, p: phone, t: Date.now() })).toString('base64url'); return body + '.' + sign(body); };
@@ -295,6 +297,7 @@ async function flowStep(db: Db, req: any): Promise<any> {
   if (x.step === 'when') {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return { screen: 'WHEN', data: { error_message: 'Please pick a date.' } };
     const br = x.branch || branches[0]?.id; const list = docs.filter((d: any) => !br || docBranch(d, branches) === br || branches.length <= 1);
+    if (!list.length) return { screen: 'WHEN', data: { error_message: 'No doctor sits at this branch yet. Please pick another branch.' } };
     const doctors: any[] = []; const all = new Set<number>();
     for (const d of list) {
       const f = await freeSlots(db, L, d, day); if (!f.length) continue; f.forEach(m => all.add(m));
@@ -307,7 +310,7 @@ async function flowStep(db: Db, req: any): Promise<any> {
     if (!ts.length) ts = [...all].sort((a, b) => a - b); if (ts.length > 20) ts = ts.slice(0, 20);
     const times = ts.map(m => ({ id: fmtMin(m), title: fmtMin(m) }));
     const brObj = branches.find((b: any) => b.id === br) || branches[0];
-    return { screen: 'DOCTOR', data: { doctors, times, caption: `${areaOf(brObj) || L.clinic.name} · ${dayLabel(day)}` } };
+    return { screen: 'DOCTOR', data: { doctors, times, caption: `${brTitle(brObj || {}, L)} · ${dayLabel(day)}` } };
   }
   if (x.step === 'doctor') {
     const d = docs.find((y: any) => y.id === x.doc); const m = parseTime(x.time);
