@@ -1,10 +1,10 @@
 #!/bin/bash
-# Clinic Desk 0.9.51 — 10 doctors' photos, map pin per branch, token by booking order, confirm + location only (Receipt on tap)
+# Clinic Desk 0.9.51 — reel-style doctor carousel + Book Dr. X, 10 doctors' photos, map pin per branch, token by booking order, confirm + location only (Receipt on tap)
 # Clinic Desk 0.9.50 — reel-style form: services from doctors' specialities, branch cards with area + address,
 # doctors filtered by service and branch, HQ "Add person · Doctor" creates a real doctor, Dr. Neha's photo.
 set -e
 D=/opt/clinicdesk/app
-B=https://raw.githubusercontent.com/secretknook/bas30din-site/1111f30b899d5bdc46cb63b8e970f2b4f8d5d410/ops/clinic-desk-0948
+B=https://raw.githubusercontent.com/secretknook/bas30din-site/REPLACE_SHA/ops/clinic-desk-0948
 T=$(date +%H%M%S)
 cp $D/src/domain/waflow.ts /root/waflow.ts.before-0951-$T; cp $D/src/domain/users.ts /root/users.ts.before-0951-$T
 curl -fsSL "$B/waflow.ts" -o $D/src/domain/waflow.ts

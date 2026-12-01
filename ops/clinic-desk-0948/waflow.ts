@@ -138,12 +138,13 @@ const btnMsg = (to: string, body: string, btns: [string, string][], header?: str
 });
 
 /** Data the form's first screen needs (services, branches, dates). */
-async function firstData(db: Db, clinicId: string, phone: string, name: string, c: FCfg) {
-  const { L, s, B, branches } = await facts(db, clinicId);
-  const { docs } = await facts(db, clinicId);
+async function firstData(db: Db, clinicId: string, phone: string, name: string, c: FCfg, docId = '') {
+  const { L, s, B, branches: allBr } = await facts(db, clinicId);
+  const { docs: allDocs } = await facts(db, clinicId); const pick = docId ? allDocs.find((d: any) => d.id === docId) : null; const docs = pick ? [pick] : allDocs;
+  const branches = pick ? allBr.filter((b: any) => b.id === docBranch(pick, allBr)) : allBr;
   const bySvc = new Map<string, { n: string; p: number; who: string[] }>();
   for (const d of docs) { const k = svcOf(d); const e = bySvc.get(k) || { n: k, p: 0, who: [] }; const f = Number(d.fees?.new || 0); if (f && (!e.p || f < e.p)) e.p = f; e.who.push(d.name); bySvc.set(k, e); }
-  const tr = bySvc.size >= 2 ? [...bySvc.values()] : (s.treatments || []).filter((t: any) => !t.off && !['Product', 'Investigation', 'Registration'].includes(t.type)).slice(0, 10);
+  const tr = bySvc.size >= 2 || pick ? [...bySvc.values()] : (s.treatments || []).filter((t: any) => !t.off && !['Product', 'Investigation', 'Registration'].includes(t.type)).slice(0, 10);
   const services = [] as any[];
   for (const t of (tr.length ? tr : [{ n: 'Consultation', p: s.fee || 0 }]) as any[]) {
     const kind = /dent|tooth|teeth|root canal|scaling|braces/i.test(t.n) ? 'ic_dental.png' : /skin|hair|acne|laser|peel|facial|derma|prp|pigment|glow/i.test(t.n) ? 'ic_skin.png' : /child|baby|kid|vaccin|paed|pediat/i.test(t.n) ? 'ic_child.png' : 'ic_general.png';
@@ -157,19 +158,20 @@ async function firstData(db: Db, clinicId: string, phone: string, name: string, 
   return { services, branches: brs, bsel: brs[0].id, area: brTitle(branches[0] || {}, L), mindate: t, maxdate: max, offdays: off, pname: clip(name || '', 40) };
 }
 const sign = (s: string) => createHmac('sha256', SECRET()).update(s).digest('base64url').slice(0, 16);
-const token = (clinicId: string, phone: string) => { const body = Buffer.from(JSON.stringify({ c: clinicId, p: phone, t: Date.now() })).toString('base64url'); return body + '.' + sign(body); };
-function untoken(tok: string): { c: string; p: string } | null {
+const token = (clinicId: string, phone: string, d = '') => { const body = Buffer.from(JSON.stringify({ c: clinicId, p: phone, t: Date.now(), ...(d ? { d } : {}) })).toString('base64url'); return body + '.' + sign(body); };
+function untoken(tok: string): { c: string; p: string; d?: string } | null {
   const [body, sig] = String(tok || '').split('.'); if (!body || sig !== sign(body)) return null;
-  try { const j = JSON.parse(Buffer.from(body, 'base64url').toString()); return { c: j.c, p: j.p }; } catch { return null; }
+  try { const j = JSON.parse(Buffer.from(body, 'base64url').toString()); return { c: j.c, p: j.p, d: j.d || '' }; } catch { return null; }
 }
-export async function formMsg(db: Db, clinicId: string, phone: string, name: string, en: boolean): Promise<Msg | null> {
+export async function formMsg(db: Db, clinicId: string, phone: string, name: string, en: boolean, docId = ''): Promise<Msg | null> {
   const c = await cfgOf(db, clinicId); if (!c) return null;
-  const data = await firstData(db, clinicId, phone, name, c);
+  const data = await firstData(db, clinicId, phone, name, c, docId);
   const { docs, branches } = await facts(db, clinicId); const kinds = new Set(docs.map(svcOf)).size;
-  const line = [kinds > 1 ? `${kinds} ${en ? 'specialities' : 'specialities'}` : '', docs.length > 1 ? `${docs.length} doctors` : '', branches.length > 1 ? `${branches.length} ${en ? 'branches' : 'branches'}` : ''].filter(Boolean).join(' · ');
+  const one = docId ? docs.find((d: any) => d.id === docId) : null;
+  const line = one ? [one.speciality || one.dept, brTitle(branches.find((b: any) => b.id === docBranch(one, branches)) || {}, (await facts(db, clinicId)).L)].filter(Boolean).join(' · ') : [kinds > 1 ? `${kinds} ${en ? 'specialities' : 'specialities'}` : '', docs.length > 1 ? `${docs.length} doctors` : '', branches.length > 1 ? `${branches.length} ${en ? 'branches' : 'branches'}` : ''].filter(Boolean).join(' · ');
   const img = media(c, 'book') || ((c.media || {}).base ? c.media.base + 'fb_b1_welcome.jpg' : '');
-  return { messaging_product: 'whatsapp', to: phone, type: 'interactive', interactive: { type: 'flow', ...(img ? { header: { type: 'image', image: { link: img } } } : {}), body: { text: T.bookBody(en, line) }, footer: { text: T.bookFoot(en) },
-    action: { name: 'flow', parameters: { flow_message_version: '3', flow_id: c.id, flow_cta: T.bookCta(en), ...(c.mode === 'draft' ? { mode: 'draft' } : {}), flow_token: token(clinicId, phone), flow_action: 'navigate', flow_action_payload: { screen: 'SERVICE', data } } } } } as any;
+  return { messaging_product: 'whatsapp', to: phone, type: 'interactive', interactive: { type: 'flow', ...(img ? { header: { type: 'image', image: { link: img } } } : {}), body: { text: one ? (en ? `📅 *Book with ${one.name}*\n${line}` : `📅 *${one.name} ke saath appointment*\n${line}`) : T.bookBody(en, line) }, footer: { text: T.bookFoot(en) },
+    action: { name: 'flow', parameters: { flow_message_version: '3', flow_id: c.id, flow_cta: T.bookCta(en), ...(c.mode === 'draft' ? { mode: 'draft' } : {}), flow_token: token(clinicId, phone, one ? one.id : ''), flow_action: 'navigate', flow_action_payload: { screen: 'SERVICE', data } } } } } as any;
 }
 
 /** "Hi" → the welcome card. Returns false when this clinic's number is not switched to the new front desk. */
@@ -184,7 +186,7 @@ export async function welcome(db: Db, clinicId: string, phone: string, name: str
 export async function frontDesk(db: Db, clinicId: string, phone: string, name: string, btn: string): Promise<boolean> {
   const c = await cfgOf(db, clinicId); if (!c) return false;
   const { L, s, docs, branches } = await facts(db, clinicId); const en = await langFor(db, clinicId, phone, s);
-  if (btn === 'wf_book' || btn.startsWith('wf_bk:') || btn.startsWith('wf_bd:')) { const m = await formMsg(db, clinicId, phone, name, en); if (m) await queueOutbox(db, clinicId, [m]); return true; }
+  if (btn === 'wf_book' || btn.startsWith('wf_bk:') || btn.startsWith('wf_bd:')) { const m = await formMsg(db, clinicId, phone, name, en, btn.startsWith('wf_bd:') ? btn.slice(6) : ''); if (m) await queueOutbox(db, clinicId, [m]); return true; }
   if (btn === 'wf_svc') {
     const tr = (s.treatments || []).filter((t: any) => !t.off && !['Product', 'Investigation', 'Registration'].includes(t.type)).slice(0, 10);
     const withPic = tr.filter((t: any) => mediaMap(c, 'photo', t.n));
@@ -200,15 +202,22 @@ export async function frontDesk(db: Db, clinicId: string, phone: string, name: s
     return true;
   }
   if (btn === 'wf_docs') {
-    const out: Msg[] = [];
-    for (const d of docs.slice(0, 5)) {
+    const brs = (L.branches || []).filter((b: any) => b.active !== false);
+    const list = [...docs].sort((a: any, b: any) => brs.findIndex((x: any) => x.id === docBranch(a, brs)) - brs.findIndex((x: any) => x.id === docBranch(b, brs))).filter((d: any) => mediaMap(c, 'photo_doc', d.name)).slice(0, 10);
+    const cards: any[] = [];
+    for (const d of list) {
       let next = '';
-      for (let i = 0; i < 14 && !next; i++) { const day = DateTime.fromISO(today()).plus({ days: i }).toISODate()!; const f = await freeSlots(db, L, d, day); if (f.length) next = `${dayLabel(day)}, ${fmtMin(f[0])}`; }
-      const fee = feeOf(L, d); const exp = d.info?.exp || d.info?.years;
-      const body = `👩‍⚕️ *${d.name}*\n${[d.speciality || d.dept, exp ? `${exp}+ yrs` : ''].filter(Boolean).join(' · ')}${d.info?.lang ? '\n' + d.info.lang : ''}${next ? `\n\n🗓️ *${en ? 'Next free' : 'Agla free samay'}:* ${next}${fee ? ' · ₹' + fee : ''}` : ''}`;
-      out.push(btnMsg(phone, body, [['wf_bd:' + d.id, 'Book']], mediaMap(c, 'photo_doc', d.name) || undefined));
+      for (let k = 0; k < 14 && !next; k++) { const day = DateTime.fromISO(today()).plus({ days: k }).toISODate()!; const f = await freeSlots(db, L, d, day); if (f.length) next = `${dayLabel(day)}, ${fmtMin(f[0])}`; }
+      const yrs = d.info?.exp || (String(d.profile || '').match(/(\d+)\+?\s*(?:years|yrs)/i) || [])[1];
+      const what = String(d.profile || '').replace(/^\s*\d+\+?\s*(?:years|yrs)\.?\s*/i, '').split(/\.\s/)[0].replace(/\.$/, '');
+      const fee = feeOf(L, d); const br = brs.find((b: any) => b.id === docBranch(d, brs));
+      const body = [`*${d.name}*`, [d.speciality || d.dept, yrs ? `${yrs}+ yrs` : ''].filter(Boolean).join(' · '), clip(what, 46), br && brs.length > 1 ? `📍 ${brTitle(br, L)}` : '', next ? `${en ? 'Next' : 'Agla samay'}: ${next}${fee ? ' · ₹' + fee : ''}` : ''].filter(Boolean).join('\n');
+      const nm = String(d.name).replace(/^Dr\.?\s*/i, '').split(' ')[0];
+      cards.push({ card_index: cards.length, type: 'button', header: { type: 'image', image: { link: mediaMap(c, 'photo_doc', d.name) } }, body: { text: clip(body, 160) },
+        action: { buttons: [{ type: 'quick_reply', quick_reply: { id: 'wf_bd:' + d.id, title: clip(`Book Dr. ${nm}`, 20) } }] } });
     }
-    if (out.length) await queueOutbox(db, clinicId, out);
+    if (cards.length >= 2) await queueOutbox(db, clinicId, [{ messaging_product: 'whatsapp', to: phone, type: 'interactive', interactive: { type: 'carousel', body: { text: en ? '*Our doctors*\nSwipe to meet the team, then tap Book.' : '*Hamare doctors*\nSwipe karke doctors dekhiye, phir Book dabaiye.' }, action: { cards } } } as any]);
+    else if (cards.length === 1) { const k = cards[0]; await queueOutbox(db, clinicId, [btnMsg(phone, k.body.text, [[k.action.buttons[0].quick_reply.id, k.action.buttons[0].quick_reply.title]], k.header.image.link)]); }
     return true;
   }
   if (btn.startsWith('wf_rc:')) {
@@ -313,6 +322,7 @@ async function flowStep(db: Db, req: any): Promise<any> {
   if (x.step === 'when') {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return { screen: 'WHEN', data: { error_message: 'Please pick a date.' } };
     const br = x.branch || branches[0]?.id; const kinds = new Set(docs.map(svcOf));
+    if (who.d && docs.some((d: any) => d.id === who.d)) { const only = docs.filter((d: any) => d.id === who.d); docs.length = 0; docs.push(...only); }
     const forSvc = docs.filter((d: any) => kinds.size < 2 || !x.svc || !kinds.has(x.svc) || svcOf(d) === x.svc);
     const list = forSvc.filter((d: any) => !br || docBranch(d, branches) === br || branches.length <= 1);
     if (!list.length) { const at = [...new Set(forSvc.map((d: any) => docBranch(d, branches)))].map(id => branches.find((b: any) => b.id === id)).filter(Boolean).map((b: any) => brTitle(b, L));
