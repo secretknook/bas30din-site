@@ -288,7 +288,9 @@ async function sendConfirmed(db: Db, clinicId: string, id: string, en: boolean, 
   const { a, L, br } = v; const phone = a.phone;
   const m0 = Number(a.minute); const info = { name: first(a.name) || a.name, doc: a.dname, spec: a.dspec, dayLong: v.dayLong, dayShort: en ? v.dayShort : (v.dayShort === 'today' ? 'aaj' : v.dayShort === 'tomorrow' ? 'kal' : v.dayShort), time: v.time, token: (a.dprefix || '') + v.token, place: v.place };
   const msgs: Msg[] = [];
-  msgs.push(btnMsg(phone, T.confirmed(en, info), en ? [['ac:' + a.id, 'Reschedule'], ['wf_rc:' + a.id, 'Receipt']] : [['ac:' + a.id, 'Samay badlein'], ['wf_rc:' + a.id, 'Receipt']], media(c, 'confirm') || undefined, L.clinic.name));
+  msgs.push(btnMsg(phone, T.confirmed(en, info), en ? [['ac:' + a.id, 'Reschedule']] : [['ac:' + a.id, 'Samay badlein']], media(c, 'confirm') || undefined, L.clinic.name));
+  const pdf = `${BASE()}/wa-doc/${a.id}.${sign(clinicId + ':' + a.id)}.pdf`;
+  msgs.push({ messaging_product: 'whatsapp', to: phone, type: 'document', document: { link: pdf, filename: `Appointment ${DateTime.fromISO(v.day).toFormat('d LLL')} - ${L.clinic.name}.pdf`, caption: en ? '🧾 Your appointment receipt' : '🧾 Aapke appointment ki receipt' } } as any);
   const geo = (c as any).geoBr?.[br?.name] || (c as any).geoBr?.[br?.id] || c.geo; if (geo && geo.length === 2) msgs.push({ messaging_product: 'whatsapp', to: phone, type: 'location', location: { latitude: geo[0], longitude: geo[1], name: clip(placeOf(L, br), 60), address: clip(brAddr(br) || v.place, 200) } } as any);
   await queueOutbox(db, clinicId, msgs);
 }
