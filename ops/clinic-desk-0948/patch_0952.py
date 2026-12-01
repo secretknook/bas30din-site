@@ -10,10 +10,12 @@ def patch(rel, pairs, mark):
 # 1) state: mask patient / call / walk-in numbers when the clinic says so
 patch('src/domain/state.ts', [(
 "  const live = {\n",
-"""  /* 0952-mask */ if ((s as any).maskPhones) { const mk = (v: any) => { const d = String(v || '').replace(/\\D/g, '').slice(-10); return d.length === 10 ? d.slice(0, 2) + '••• ••' + d.slice(7) : v; };
-    for (const p of patients as any[]) { if (p.phone) p.phone = mk(p.phone); if (/^\\+\\d{10,}$/.test(p.name || '')) p.name = '+91 ' + mk(p.name); }
+"""  /* 0952-mask */ if ((s as any).maskPhones) { const wa = new Set((await q.query<any>('SELECT phone FROM wa_contacts WHERE clinic_id = $1', [C])).map((r: any) => String(r.phone).replace(/\\D/g, '').slice(-10)));
+    const mk = (v: any) => { const d = String(v || '').replace(/\\D/g, '').slice(-10); return d.length === 10 ? d.slice(0, 2) + '••• ••' + d.slice(7) : v; };
+    const isWa = (v: any) => wa.has(String(v || '').replace(/\\D/g, '').slice(-10));
+    for (const p of patients as any[]) { if (p.phone && isWa(p.phone)) p.phone = mk(p.phone); if (/^\\+\\d{10,}$/.test(p.name || '')) p.name = '+91 ' + mk(p.name); }
     for (const c of calls as any[]) { if (c.phone) c.phone = mk(c.phone); if (/^\\+?\\d{10,}$/.test(c.name || '')) c.name = mk(c.name); }
-    for (const b of bills as any[]) if (b.cust && b.cust.phone) b.cust.phone = mk(b.cust.phone); }
+    for (const b of bills as any[]) if (b.cust && b.cust.phone && isWa(b.cust.phone)) b.cust.phone = mk(b.cust.phone); }
   const live = {
 """)], '0952-mask')
 # 2) settings: owner can switch it

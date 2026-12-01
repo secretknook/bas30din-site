@@ -4,7 +4,7 @@
 # doctors filtered by service and branch, HQ "Add person · Doctor" creates a real doctor, Dr. Neha's photo.
 set -e
 D=/opt/clinicdesk/app
-B=https://raw.githubusercontent.com/secretknook/bas30din-site/647effb87694a350d05133b112082d5f93d2848f/ops/clinic-desk-0948
+B=https://raw.githubusercontent.com/secretknook/bas30din-site/REPLACE_SHA/ops/clinic-desk-0948
 T=$(date +%H%M%S)
 cp $D/src/domain/waflow.ts /root/waflow.ts.before-0952-$T; cp $D/src/domain/users.ts /root/users.ts.before-0952-$T
 curl -fsSL "$B/waflow.ts" -o $D/src/domain/waflow.ts
@@ -12,6 +12,7 @@ mkdir -p $D/fonts; for f in Inter-Regular.otf Inter-SemiBold.otf; do curl -fsSL 
 curl -fsSL "$B/patch_0950.py" -o /tmp/patch_0950.py && python3 /tmp/patch_0950.py $D
 cp $D/src/domain/state.ts /root/state.ts.before-0952-$T; cp $D/src/api/desk.ts /root/desk.ts.before-0952-$T; cp $D/src/domain/actions.ts /root/actions.ts.before-0952-$T
 curl -fsSL "$B/patch_0952.py" -o /tmp/patch_0952.py && python3 /tmp/patch_0952.py $D
+curl -fsSL "$B/patch_0952b.py" -o /tmp/patch_0952b.py && python3 /tmp/patch_0952b.py $D
 for f in $(curl -fsSL "$B/desk/files.txt"); do curl -fsSL "$B/desk/$f" -o "/tmp/desk_$f"; done
 cp $D/web/desktop/index.html /root/desk-index.before-0952-$T 2>/dev/null || true
 for f in $(curl -fsSL "$B/desk/files.txt"); do case "$f" in index.html) cp /tmp/desk_$f $D/web/desktop/index.html;; homes37.js) cp /tmp/desk_$f $D/web/desktop/js/screens/homes37.js;; app.js) cp /tmp/desk_$f $D/web/desktop/js/app.js;; util.js) cp /tmp/desk_$f $D/web/desktop/js/util.js;; *) cp /tmp/desk_$f $D/web/desktop/dist/$f;; esac; done
