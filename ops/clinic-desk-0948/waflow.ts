@@ -471,13 +471,21 @@ export async function askReply(db: Db, clinicId: string, phone: string, name: st
       if (nowIn) return en ? `is in the clinic now (till ${fmtMin(nowIn[1])})` : `abhi clinic mein hain (${fmtMin(nowIn[1])} tak)`;
       if (later) return en ? `will be in from ${fmtMin(later[0])} today` : `aaj ${fmtMin(later[0])} se ${f ? 'baithengi' : 'baithenge'}`;
       return en ? 'has no more OPD today' : 'ka aaj ka OPD khatam ho gaya hai'; };
-    const list = named.length ? named : docs;
-    const where = (d: any) => branches.length > 1 ? ` (${brTitle(branches.find((b: any) => b.id === docBranch(d, branches)) || {}, L)})` : '';
-    let body: string;
-    if (named.length === 1) { const d = named[0]; body = `👩‍⚕️ *${d.name}* ${line(d)}.`; }
-    else { const off = list.filter((d: any) => d.status && d.status !== 'in'); const rows = (off.length && !named.length ? off : list).slice(0, 8).map((d: any) => `• *${d.name}*${where(d)} ${line(d)}`);
-      body = (en ? '🩺 *Doctors today*\n\n' : '🩺 *Aaj ke doctors*\n\n') + rows.join('\n') + (off.length && !named.length && off.length < list.length ? (en ? '\n\nAll other doctors are in as per their OPD timings.' : '\n\nBaaki sabhi doctor apne OPD samay par clinic mein hain.') : ''); }
-    out.push(btnMsg(phone, body, named.length === 1 ? [['wf_bd:' + named[0].id, 'Book']] : [['wf_book', 'Book'], ['wf_docs', 'Doctors']])); await queueOutbox(db, clinicId, out); return true;
+    // 1) a doctor named → that doctor; 2) their own booking → their doctor; 3) otherwise one short line, never a list of everyone
+    if (named.length) {
+      const rows = named.slice(0, 3).map((d: any) => `👩‍⚕️ *${d.name}* ${line(d)}.`);
+      out.push(btnMsg(phone, rows.join('\n'), named.length === 1 ? [['wf_bd:' + named[0].id, 'Book']] : [['wf_book', 'Book'], ['wf_docs', 'Doctors']])); await queueOutbox(db, clinicId, out); return true;
+    }
+    const a = await appt();
+    if (a) { const v = await apptView(db, clinicId, a.id); const d = docs.find((x: any) => x.id === v?.a.doctor_id); const isToday = String(a.day).slice(0, 10) === day;
+      const tk = v ? ((v.a.dprefix || '') + v.token) : ''; const when = `${fmtMin(Number(a.minute))}${tk ? ', Token ' + tk : ''}`;
+      const body = isToday && d ? (en ? `👩‍⚕️ Your doctor *${d.name}* ${line(d)}.\n\nYour time today: *${when}*` : `👩‍⚕️ Aapke doctor *${d.name}* ${line(d)}.\n\nAaj aapka samay: *${when}*`)
+        : (en ? `📅 Your appointment is with *${a.dname}* on *${dayLong(String(a.day).slice(0, 10))}*, ${when}.` : `📅 Aapka appointment *${a.dname}* ke saath *${dayLong(String(a.day).slice(0, 10))}* ko ${when} par hai.`);
+      out.push(btnMsg(phone, body, [['ac:' + a.id, en ? 'Reschedule' : 'Samay badlein']])); await queueOutbox(db, clinicId, out); return true; }
+    const inNow = docs.filter((d: any) => (!d.status || d.status === 'in') && sitTo(d).some(([x, y]: number[]) => nowM >= x && nowM < y)).length;
+    const body = inNow ? (en ? `🩺 *${inNow} doctor${inNow > 1 ? 's are' : ' is'} in the clinic right now.*\nTap Doctors to see who, or book a time.` : `🩺 *Abhi ${inNow} doctor clinic mein hain.*\nKaun hain dekhne ke liye Doctors dabaiye, ya samay book kijiye.`)
+      : (en ? '🩺 *No doctor is in the clinic right now.*\nTap Doctors to see their timings, or book a time.' : '🩺 *Abhi koi doctor clinic mein nahi hain.*\nDoctors ka samay dekhne ke liye Doctors dabaiye, ya samay book kijiye.');
+    out.push(btnMsg(phone, body, [['wf_docs', 'Doctors'], ['wf_book', 'Book']])); await queueOutbox(db, clinicId, out); return true;
   }
   // 3) timings
   if (HAS(t, R_TIME)) {
