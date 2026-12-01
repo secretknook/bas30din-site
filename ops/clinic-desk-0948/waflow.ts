@@ -104,7 +104,8 @@ const first = (n: string) => clip(String(n || '').trim().split(/\s+/)[0] || '', 
 const ji = (n: string, en: boolean) => first(n) ? (en ? first(n) : first(n) + ' ji') : '';
 async function langFor(db: Db, clinicId: string, phone: string, s: any) {
   const r = await db.one<any>('SELECT lang FROM wa_contacts WHERE clinic_id = $1 AND phone = $2', [clinicId, phone]).catch(() => null);
-  return (r?.lang || s.defaultLang) === 'en';
+  const c = await cfgOf(db, clinicId); // the number's own language (approved: Hindi first) wins over the clinic default
+  return (r?.lang || c?.lang || s.defaultLang) === 'en';
 }
 export const T = {
   welcome: (en: boolean, n: string, c: string) => en

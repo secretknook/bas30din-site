@@ -1,4 +1,19 @@
-{"1394251400445717": {"id": "2076737709710075", "mode": "auto",
- "media": {"base": "https://raw.githubusercontent.com/secretknook/bas30din-site/fb8d9fb83dda8515398f0a0cb654cf7c83c078ce/ops/clinic-server/img/okaybridge/",
-  "welcome": "welcome.jpg", "confirm": "confirm.jpg", "icon_branch": "ic_clinic.png", "icon_default": "ic_general.png",
-  "icon": {}, "avatar": {}, "photo_doc": {}, "photo": {}, "about": {}}}}
+{
+ "1394251400445717": {
+  "id": "2076737709710075",
+  "mode": "auto",
+  "media": {
+   "base": "https://raw.githubusercontent.com/secretknook/bas30din-site/fb8d9fb83dda8515398f0a0cb654cf7c83c078ce/ops/clinic-server/img/okaybridge/",
+   "welcome": "welcome.jpg",
+   "confirm": "confirm.jpg",
+   "icon_branch": "ic_clinic.png",
+   "icon_default": "ic_general.png",
+   "icon": {},
+   "avatar": {},
+   "photo_doc": {},
+   "photo": {},
+   "about": {}
+  },
+  "lang": "hl"
+ }
+}
