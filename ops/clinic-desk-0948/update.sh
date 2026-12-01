@@ -4,7 +4,7 @@
 # doctors filtered by service and branch, HQ "Add person · Doctor" creates a real doctor, Dr. Neha's photo.
 set -e
 D=/opt/clinicdesk/app
-B=https://raw.githubusercontent.com/secretknook/bas30din-site/a84c3a2e235844878e8256a4c61feed2bbf97d06/ops/clinic-desk-0948
+B=https://raw.githubusercontent.com/secretknook/bas30din-site/REPLACE_SHA/ops/clinic-desk-0948
 T=$(date +%H%M%S)
 cp $D/src/domain/waflow.ts /root/waflow.ts.before-0952-$T; cp $D/src/domain/users.ts /root/users.ts.before-0952-$T
 curl -fsSL "$B/waflow.ts" -o $D/src/domain/waflow.ts
@@ -18,7 +18,7 @@ curl -fsSL "$B/041_chat_hidden.sql" -o $D/src/db/migrations/041_chat_hidden.sql
 curl -fsSL "$B/patch_0953.py" -o /tmp/patch_0953.py && python3 /tmp/patch_0953.py $D
 for f in $(curl -fsSL "$B/desk/files.txt"); do curl -fsSL "$B/desk/$f" -o "/tmp/desk_$f"; done
 cp $D/web/desktop/index.html /root/desk-index.before-0952-$T 2>/dev/null || true
-for f in $(curl -fsSL "$B/desk/files.txt"); do case "$f" in index.html) cp /tmp/desk_$f $D/web/desktop/index.html;; homes37.js) cp /tmp/desk_$f $D/web/desktop/js/screens/homes37.js;; app.js) cp /tmp/desk_$f $D/web/desktop/js/app.js;; util.js) cp /tmp/desk_$f $D/web/desktop/js/util.js;; msgs.js) cp /tmp/desk_$f $D/web/desktop/js/screens/msgs.js;; *) cp /tmp/desk_$f $D/web/desktop/dist/$f;; esac; done
+for f in $(curl -fsSL "$B/desk/files.txt"); do case "$f" in index.html) cp /tmp/desk_$f $D/web/desktop/index.html;; index.src.html) cp /tmp/desk_$f $D/web/desktop/index.src.html;; homes37.js) cp /tmp/desk_$f $D/web/desktop/js/screens/homes37.js;; app.js) cp /tmp/desk_$f $D/web/desktop/js/app.js;; util.js) cp /tmp/desk_$f $D/web/desktop/js/util.js;; msgs.js) cp /tmp/desk_$f $D/web/desktop/js/screens/msgs.js;; *) cp /tmp/desk_$f $D/web/desktop/dist/$f;; esac; done
 chown -R clinicdesk:clinicdesk $D/web 2>/dev/null || true
 echo "1/3 files updated"
 python3 - <<'PY'

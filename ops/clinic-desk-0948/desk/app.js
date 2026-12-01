@@ -100,7 +100,7 @@ const sees = (who, id) => { const r = role(); if (r === 'owner' || who === 'all'
 const ROLE_NAME = { owner: 'Owner', doctor: 'Doctor', reception: 'Reception', nurse: 'Nurse', accounts: 'Accounts', admin: 'Admin', pharmacist: 'Pharmacist', lab: 'Lab technician' };
 // Easy look (role homes, one job per screen) is the default since 0.8.0. The older sidebar look: /desk?classic=1
 const CALM = !/classic=1/.test(location.search);
-if (CALM) document.head.insertAdjacentHTML('beforeend', '<link rel="stylesheet" href="/desk/css/calm.css"><link rel="stylesheet" href="/desk/css/rolemenu.css">');
+if (CALM && !document.querySelector('link[href*="calm.css"]')) document.head.insertAdjacentHTML('beforeend', '<link rel="stylesheet" href="/desk/css/calm.css"><link rel="stylesheet" href="/desk/css/rolemenu.css">');
 // Unslop look trial: ?unslop=1 (blue accent) or ?unslop=2 (one warm accent). Live look stays default.
 const UNSLOP = (location.search.match(/unslop=(\d)/) || [])[1];
 if (UNSLOP) {
