@@ -3,7 +3,7 @@
 # doctors filtered by service and branch, HQ "Add person · Doctor" creates a real doctor, Dr. Neha's photo.
 set -e
 D=/opt/clinicdesk/app
-B=https://raw.githubusercontent.com/secretknook/bas30din-site/REPLACE_SHA/ops/clinic-desk-0948
+B=https://raw.githubusercontent.com/secretknook/bas30din-site/d15a47829d903f4073a9faf4001532e7434b743c/ops/clinic-desk-0948
 T=$(date +%H%M%S)
 cp $D/src/domain/waflow.ts /root/waflow.ts.before-0950-$T; cp $D/src/domain/users.ts /root/users.ts.before-0950-$T
 curl -fsSL "$B/waflow.ts" -o $D/src/domain/waflow.ts
