@@ -47,7 +47,7 @@ function ownerHome() { const t = T(); const net = m => m.total - m.refunds;
   const booked = (L().appts || []).filter(a => a.date === t && (a.st || 'booked') === 'booked' && !tv.some(v => v.pid === a.pid)).length;
   const dues = (L().dues || []).filter(d => Number(d.due) > 0); const dueAmt = dues.reduce((a, d) => a + Number(d.due), 0);
   const duePeople = new Set(dues.map(d => d.pid)).size; const oldest = dues.reduce((a, d) => d.date && (!a || d.date < a) ? d.date : a, '');
-  const cr = credits(); const wa = cr && cr.wa;
+  // 0.9.56: no credits look-up here any more (the card became Bookings today)
   const apToday = (L().appts || []).filter(a => a.date === t && (a.st || 'booked') !== 'cancelled'); const waN = apToday.filter(a => /whatsapp|bot|form/i.test(a.src || '')).length;
   const msgKpi = kpi(H('Bookings today', 'Aaj ki booking'), String(apToday.length), apToday.length ? (waN ? H(`${waN} from WhatsApp`, `${waN} WhatsApp se`) : H('all at reception', 'sab reception se')) : H('none yet', 'abhi koi nahi'), '', "A.go('appt')");
   // what needs the owner — each line says what and has one button
