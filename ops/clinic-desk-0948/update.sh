@@ -4,7 +4,7 @@
 # doctors filtered by service and branch, HQ "Add person · Doctor" creates a real doctor, Dr. Neha's photo.
 set -e
 D=/opt/clinicdesk/app
-B=https://raw.githubusercontent.com/secretknook/bas30din-site/REPLACE_SHA/ops/clinic-desk-0948
+B=https://raw.githubusercontent.com/secretknook/bas30din-site/ee927193a2da3416dbd2b71390517817257ace4a/ops/clinic-desk-0948
 T=$(date +%H%M%S)
 cp $D/src/domain/waflow.ts /root/waflow.ts.before-0952-$T; cp $D/src/domain/users.ts /root/users.ts.before-0952-$T
 curl -fsSL "$B/waflow.ts" -o $D/src/domain/waflow.ts
@@ -40,7 +40,7 @@ chown -R clinicdesk:clinicdesk $D/src $D/fonts 2>/dev/null || true
 systemctl restart clinicdesk.service; sleep 20
 curl -s localhost:8090/wa-flow-pub | head -1 | grep -q 'BEGIN PUBLIC KEY' && echo "3/3 Clinic Desk restarted, front desk live" || echo "3/3 WARNING: check journalctl -u clinicdesk -n 50"
 # HQ (same server): clinics on Clinic Desk online show Online; logo screen instead of a blank page
-H=/opt/okaybridge/app; HB=https://raw.githubusercontent.com/secretknook/bas30din-site/REPLACE_SHA/ops/hq-update
+H=/opt/okaybridge/app; HB=https://raw.githubusercontent.com/secretknook/bas30din-site/ee927193a2da3416dbd2b71390517817257ace4a/ops/hq-update
 if [ -d $H ]; then cp $H/src/domain/views.ts /root/hq-views.ts.before-$T; cp $H/web/index.html /root/hq-index.html.before-$T
   curl -fsSL $HB/desk.ts -o $H/src/domain/desk.ts && curl -fsSL $HB/views.ts -o $H/src/domain/views.ts && curl -fsSL $HB/signin.js -o $H/web/js/screens/signin.js && mkdir -p $H/web/dist && curl -fsSL $HB/hq.334163f1f4.js -o $H/web/dist/hq.334163f1f4.js && curl -fsSL $HB/index.html -o $H/web/index.html
   chown -R hq:hq $H/src $H/web 2>/dev/null || true; systemctl restart okaybridge-hq; sleep 6; systemctl is-active -q okaybridge-hq && echo "HQ updated and running" || echo "WARNING: HQ did not start - journalctl -u okaybridge-hq -n 50"; fi
