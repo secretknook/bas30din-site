@@ -4,7 +4,7 @@
 # doctors filtered by service and branch, HQ "Add person · Doctor" creates a real doctor, Dr. Neha's photo.
 set -e
 D=/opt/clinicdesk/app
-B=https://raw.githubusercontent.com/secretknook/bas30din-site/a0778af6604a49dd102e3cde60e4a83ea6096d54/ops/clinic-desk-0948
+B=https://raw.githubusercontent.com/secretknook/bas30din-site/REPLACE_SHA/ops/clinic-desk-0948
 T=$(date +%H%M%S)
 cp $D/src/domain/waflow.ts /root/waflow.ts.before-0952-$T; cp $D/src/domain/users.ts /root/users.ts.before-0952-$T
 curl -fsSL "$B/waflow.ts" -o $D/src/domain/waflow.ts
@@ -22,7 +22,7 @@ cp $D/src/server.ts /root/server.ts.before-0956-$T
 curl -fsSL "$B/patch_0956.py" -o /tmp/patch_0956.py && python3 /tmp/patch_0956.py $D
 for f in $(curl -fsSL "$B/desk/files.txt"); do curl -fsSL "$B/desk/$f" -o "/tmp/desk_$f"; done
 cp $D/web/desktop/index.html /root/desk-index.before-0952-$T 2>/dev/null || true
-for f in $(curl -fsSL "$B/desk/files.txt"); do case "$f" in index.html) cp /tmp/desk_$f $D/web/desktop/index.html;; index.src.html) cp /tmp/desk_$f $D/web/desktop/index.src.html;; homes37.js) cp /tmp/desk_$f $D/web/desktop/js/screens/homes37.js;; app.js) cp /tmp/desk_$f $D/web/desktop/js/app.js;; util.js) cp /tmp/desk_$f $D/web/desktop/js/util.js;; msgs.js) cp /tmp/desk_$f $D/web/desktop/js/screens/msgs.js;; *) cp /tmp/desk_$f $D/web/desktop/dist/$f;; esac; done
+for f in $(curl -fsSL "$B/desk/files.txt"); do case "$f" in index.html) cp /tmp/desk_$f $D/web/desktop/index.html;; index.src.html) cp /tmp/desk_$f $D/web/desktop/index.src.html;; homes37.js) cp /tmp/desk_$f $D/web/desktop/js/screens/homes37.js;; app.js) cp /tmp/desk_$f $D/web/desktop/js/app.js;; util.js) cp /tmp/desk_$f $D/web/desktop/js/util.js;; msgs.js) cp /tmp/desk_$f $D/web/desktop/js/screens/msgs.js;; home.js) cp /tmp/desk_$f $D/web/desktop/js/screens/home.js;; doctors.js) cp /tmp/desk_$f $D/web/desktop/js/screens/doctors.js;; *) cp /tmp/desk_$f $D/web/desktop/dist/$f;; esac; done
 chown -R clinicdesk:clinicdesk $D/web 2>/dev/null || true
 echo "1/3 files updated"
 python3 - <<'PY'
@@ -40,4 +40,4 @@ PY
 chown -R clinicdesk:clinicdesk $D/src $D/fonts 2>/dev/null || true
 systemctl restart clinicdesk.service; sleep 20
 curl -s localhost:8090/wa-flow-pub | head -1 | grep -q 'BEGIN PUBLIC KEY' && echo "3/3 Clinic Desk restarted, front desk live" || echo "3/3 WARNING: check journalctl -u clinicdesk -n 50"
-echo UPDATE-0958-DONE
+echo UPDATE-0959-DONE

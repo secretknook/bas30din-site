@@ -1,6 +1,8 @@
 app.js
-cd.3a9c1d6f81.js
+cd.60f02ebc53.js
 cd.e2eefd33be.css
+doctors.js
+home.js
 homes37.js
 index.html
 index.src.html
