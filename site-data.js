@@ -62,13 +62,14 @@ window.SITE = {
       status: "now",
       cover: "coral", photo: true,
       totalDays: 30,
-      started: "2026-11-11",   // Day 1 (Day 0 was 10 Nov). The live day moves on by itself every day from this date; past days unlock by themselves.
-      skipped: ["2026-11-19", "2026-11-21", "2026-11-22", "2026-11-23", "2026-11-25"], // Dates with no video. They don't count as a day and are never shown on the site.
+      started: "2026-11-11",   // Day 1 (Day 0 was 10 Nov). Since 12 Dec 2026 the LIVE day = the newest day in "days" that has a video. Add a day and the site moves on.
+      skipped: ["2026-11-19", "2026-11-21", "2026-11-22", "2026-11-23", "2026-11-25"], // Old record only. No longer needed: days without a video never show.
       // The claim being tested: shown as "claim VS me" on the home page and every day page.
       // img = a REAL post (no faces). url = where it came from (kept for our records; the picture is not a link).
       claim: { img: "assets/claim-1lakh.jpg", url: "https://www.youtube.com/watch?v=RVaEJQaBNq4", by: "Vedantu Upskill Academy on YouTube", says: "Earn ₹1 lakh / monthly" },
       // The Day 0 trailer for the big play tile on the home page. video = YouTube code. thumb = file in assets/thumbs/.
-      trailer: { video: "8c9g6EDp3z8", short: true, thumb: "8c9g6EDp3z8.jpg", length: "47 sec" },
+      // Since 12 Dec 2026: the 15-day long video (made for new viewers). Old Day 0 trailer: { video: "8c9g6EDp3z8", short: true, thumb: "8c9g6EDp3z8.jpg", length: "47 sec" }
+      trailer: { video: "G-kj-ipRfzQ", short: false, thumb: "G-kj-ipRfzQ.jpg", length: "13 min" },
       // The receipt: REAL numbers only. null = not started yet (shows "—").
       // Update these as the challenge runs, e.g. hours: 12, spent: 499, earned: 0
       ledger: { hours: null, spent: null, earned: 0 },
@@ -87,7 +88,9 @@ window.SITE = {
         { day: 8, date: "2026-11-18", title: "I built a clinic WhatsApp bot and tested it", video: "EvnvoCkwI_k", short: true, length: "2 min", thumb: "EvnvoCkwI_k.jpg", notes: "", files: [], pictures: [], published: false },
         { day: 9, date: "2026-11-20", title: "Meta launched a WhatsApp AI agent. Is my bot finished?", video: "6cjXxT_bi0w", short: true, length: "1 min", thumb: "6cjXxT_bi0w.jpg", notes: "", files: [], pictures: [], published: false },
         { day: 10, date: "2026-11-24", title: "Doctors were ready. My software wasn't", video: "m0lsxLOrTlU", short: true, length: "2 min", thumb: "m0lsxLOrTlU.jpg", notes: "", files: [], pictures: [], published: false },
-        { day: 11, date: "2026-11-26", title: "What you need before you can sell an AI bot", video: "ND7CGReHHFQ", short: true, length: "2 min", thumb: "ND7CGReHHFQ.jpg", notes: "", files: [], pictures: [], published: false }
+        { day: 11, date: "2026-11-26", title: "What you need before you can sell an AI bot", video: "ND7CGReHHFQ", short: true, length: "2 min", thumb: "ND7CGReHHFQ.jpg", notes: "", files: [], pictures: [], published: false },
+        { day: 12, date: "2026-11-29", title: "Clinics pay ₹25,000 a year for software. I still made ₹0", video: "JL1arU1PVrQ", short: true, length: "2 min", thumb: "JL1arU1PVrQ.jpg", notes: "", files: [], pictures: [], published: false },
+        { day: 13, date: "2026-12-02", title: "I built a WhatsApp booking form myself", video: "SsM1IVm4b4k", short: true, length: "1 min", thumb: "SsM1IVm4b4k.jpg", notes: "", files: [], pictures: [], published: false }
       ]
     },
     {

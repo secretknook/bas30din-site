@@ -38,13 +38,15 @@
   function hasVideo(d) { return d && d.video; }
   // A day can be opened once it has happened (or is today), even before its video/notes are added.
   function isOpen(c, n) { var st = dayState(c, n); return !!dayOf(c, n) || st === 'live' || st === 'done'; }
-  // The live day moves on by itself from `started` (Day 1) for a running challenge.
+  // The live day = the newest day that has actually been posted (date today or earlier).
+  // It no longer counts calendar days, so a break never shows empty "coming soon" days.
   function liveDay(c) {
-    if (c.status !== 'now' || !c.started) return -1;
-    var start = new Date(c.started + 'T00:00:00'), t = new Date(); t.setHours(0, 0, 0, 0);
-    var n = Math.floor((t - start) / 864e5) + 1;
-    (c.skipped || []).forEach(function (s) { var d = new Date(s + 'T00:00:00'); if (d >= start && d <= t) n--; });
-    return Math.max(1, Math.min(c.totalDays || 30, n));
+    if (c.status !== 'now') return -1;
+    var t = new Date(), best = -1; t.setHours(0, 0, 0, 0);
+    (c.days || []).forEach(function (d) {
+      if (d.video && (!d.date || new Date(d.date + 'T00:00:00') <= t) && d.day > best) best = d.day;
+    });
+    return Math.min(c.totalDays || 30, Math.max(best, 0));
   }
   function dayState(c, n) {
     var live = liveDay(c), d = dayOf(c, n);
@@ -70,7 +72,7 @@
       var lab = 'Day ' + n + (st === 'done' ? ' ✓' : '');
       var cls = 'st st--' + st + (n === current ? ' is-here' : '');
       out += open
-        ? '<a class="' + cls + '" href="#d-' + c.id + '-' + n + '"' + (n === current ? ' aria-current="page"' : '') + '>' + face + (st === 'live' ? '<b class="st__tag">LIVE</b>' : '') + '<span class="st__l">' + lab + '</span></a>'
+        ? '<a class="' + cls + '" href="#d-' + c.id + '-' + n + '"' + (n === current ? ' aria-current="page"' : '') + '>' + face + (st === 'live' ? '<b class="st__tag">NEW</b>' : '') + '<span class="st__l">' + lab + '</span></a>'
         : '<span class="' + cls + '">' + face + '<span class="st__l">' + lab + '</span></span>';
     }
     return '<nav class="stories" aria-label="Days">' + out + '</nav>';
@@ -93,7 +95,7 @@
     for (var n = 1; n <= total; n++) {
       var st = dayState(c, n), d = dayOf(c, n), last = n === total;
       if (st === 'live') {
-        cells += '<a class="tile tile--live" href="#d-' + c.id + '-' + n + '"><img src="' + (d && d.thumb ? 'assets/thumbs/' + esc(d.thumb) : PHOTO) + '" alt=""><b class="tile__tag">LIVE</b><span class="tile__n">DAY ' + n + '</span></a>';
+        cells += '<a class="tile tile--live" href="#d-' + c.id + '-' + n + '"><img src="' + (d && d.thumb ? 'assets/thumbs/' + esc(d.thumb) : PHOTO) + '" alt=""><b class="tile__tag">LATEST</b><span class="tile__n">DAY ' + n + '</span></a>';
       } else if (st === 'done') {
         cells += '<a class="tile tile--done" href="#d-' + c.id + '-' + n + '">' + (d && d.thumb ? '<img src="assets/thumbs/' + esc(d.thumb) + '" alt="">' : '') + '<span class="tile__n">DAY ' + n + '</span></a>';
       } else if (last) {
@@ -107,7 +109,7 @@
     var shown = live > 0 ? live : (c.days || []).length;
     return '<section class="card g30"><div class="g30__h"><h2>All ' + total + ' days</h2>' + (live > 0 ? '<span class="g30__c">' + liveDot() + shown + ' / ' + total + '</span>' : '') + '</div>' +
       '<div class="g30__g">' + cells + '</div>' +
-      '<div class="g30__k"><span class="k k--live">Live</span><span class="k k--next">Tomorrow</span><span class="k k--end">The answer</span></div></section>';
+      '<div class="g30__k"><span class="k k--live">Latest</span><span class="k k--next">Tomorrow</span><span class="k k--end">The answer</span></div></section>';
   }
 
   function inboxBox(where, title) {
